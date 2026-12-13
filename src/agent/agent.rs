@@ -7,6 +7,7 @@ use crate::agent::task_store::{self, TaskCheckpointUpdate, TaskSnapshot, TaskSta
 use crate::config::Config;
 use crate::memory::{self, Memory, MemoryCategory};
 use crate::observability::{self, Observer, ObserverEvent};
+use crate::providers::streaming::TurnStream;
 use crate::providers::{self, ChatMessage, ChatRequest, ConversationMessage, Provider};
 use crate::runtime;
 use crate::security::{AutonomyLevel, SecurityPolicy};
@@ -16,6 +17,8 @@ use std::collections::HashMap;
 use std::io::Write as IoWrite;
 use std::sync::Arc;
 use std::time::Instant;
+
+mod streaming;
 
 pub struct Agent {
     provider: Box<dyn Provider>,
@@ -807,20 +810,25 @@ impl Agent {
         }
     }
 
-    async fn execute_tools(&self, calls: &[ParsedToolCall]) -> Vec<ToolExecutionResult> {
+    async fn execute_tools(
+        &self,
+        calls: &[ParsedToolCall],
+        stream: Option<&dyn TurnStream>,
+    ) -> Result<Vec<ToolExecutionResult>> {
         if !self.config.parallel_tools {
             let mut results = Vec::with_capacity(calls.len());
             for call in calls {
-                results.push(self.execute_tool_call(call).await);
+                results.push(self.execute_tracked_tool(call, stream).await?);
             }
-            return results;
+            return Ok(results);
         }
 
-        let futs: Vec<_> = calls
-            .iter()
-            .map(|call| self.execute_tool_call(call))
-            .collect();
-        futures_util::future::join_all(futs).await
+        futures_util::future::try_join_all(
+            calls
+                .iter()
+                .map(|call| self.execute_tracked_tool(call, stream)),
+        )
+        .await
     }
 
     fn classify_model(&self, user_message: &str) -> String {
@@ -848,6 +856,14 @@ impl Agent {
     }
 
     pub async fn turn(&mut self, user_message: &str) -> Result<String> {
+        self.turn_inner(user_message, None).await
+    }
+
+    async fn turn_inner(
+        &mut self,
+        user_message: &str,
+        stream: Option<&dyn TurnStream>,
+    ) -> Result<String> {
         let t_turn_start = std::time::Instant::now();
         tracing::info!(msg_len = user_message.len(), "Agent::turn start");
 
@@ -1034,22 +1050,26 @@ impl Agent {
                 messages_count: messages.len(),
             });
 
-            let response = match self
-                .provider
-                .chat(
-                    ChatRequest {
-                        messages: &messages,
-                        tools: if self.tool_dispatcher.should_send_tool_specs() {
-                            Some(&self.tool_specs)
-                        } else {
-                            None
-                        },
-                    },
-                    &effective_model,
-                    self.temperature,
-                )
-                .await
-            {
+            let request = ChatRequest {
+                messages: &messages,
+                tools: self
+                    .tool_dispatcher
+                    .should_send_tool_specs()
+                    .then_some(&self.tool_specs),
+            };
+            let reply = match stream {
+                Some(stream) => {
+                    self.provider
+                        .chat_stream(request, &effective_model, self.temperature, stream)
+                        .await
+                }
+                None => {
+                    self.provider
+                        .chat(request, &effective_model, self.temperature)
+                        .await
+                }
+            };
+            let response = match reply {
                 Ok(resp) => {
                     let (resp_input_tokens, resp_output_tokens) = resp
                         .usage
@@ -1075,7 +1095,11 @@ impl Agent {
                     resp
                 }
                 Err(err) => {
-                    let error_text = err.to_string();
+                    let error_text = if stream.is_some() {
+                        "Streaming provider request failed".to_string()
+                    } else {
+                        err.to_string()
+                    };
                     self.observer.record_event(&ObserverEvent::LlmResponse {
                         provider: self.provider_name.clone(),
                         model: effective_model.clone(),
@@ -1125,7 +1149,11 @@ impl Agent {
                 // turn) and collapse back-to-back duplicate lines that the model
                 // sometimes emits. The internal plan is preserved separately via
                 // `task_plan_note` for the loop's re-injection mechanism.
-                let final_text = sanitize_final_reply(&raw_text);
+                let final_text = if stream.is_some() {
+                    sanitize_final_reply(&providers::streaming::display_text(&raw_text))
+                } else {
+                    sanitize_final_reply(&raw_text)
+                };
 
                 self.history
                     .push(ConversationMessage::Chat(ChatMessage::assistant(
@@ -1156,8 +1184,10 @@ impl Agent {
                     .push(ConversationMessage::Chat(ChatMessage::assistant(
                         text.clone(),
                     )));
-                print!("{text}");
-                let _ = std::io::stdout().flush();
+                if stream.is_none() {
+                    print!("{text}");
+                    let _ = std::io::stdout().flush();
+                }
             }
 
             self.history.push(ConversationMessage::AssistantToolCalls {
@@ -1166,7 +1196,7 @@ impl Agent {
                 reasoning_content: response.reasoning_content.clone(),
             });
 
-            let results = self.execute_tools(&calls).await;
+            let results = self.execute_tools(&calls, stream).await?;
 
             // Track tool outcomes for self-learning (persist after each batch)
             if self.config.self_learning {

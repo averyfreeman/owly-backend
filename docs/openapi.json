@@ -76,6 +76,197 @@
         ],
         "type": "object"
       },
+      "ChatStreamFrame": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "content": {
+                "type": "string"
+              },
+              "seq": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": {
+                "const": "chunk",
+                "type": "string"
+              },
+              "v": {
+                "const": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "seq",
+              "type",
+              "content"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "Turn-local tool correlation ID",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "seq": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": {
+                "const": "tool_call",
+                "type": "string"
+              },
+              "v": {
+                "const": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "seq",
+              "type",
+              "id",
+              "name"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "Turn-local tool correlation ID",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "output": {
+                "enum": [
+                  "Completed",
+                  "Failed"
+                ],
+                "type": "string"
+              },
+              "seq": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": {
+                "const": "tool_result",
+                "type": "string"
+              },
+              "v": {
+                "const": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "seq",
+              "type",
+              "id",
+              "name",
+              "output"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "full_response": {
+                "type": "string"
+              },
+              "seq": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "thread_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "type": {
+                "const": "done",
+                "type": "string"
+              },
+              "v": {
+                "const": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "seq",
+              "type",
+              "full_response",
+              "thread_id"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "seq": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": {
+                "const": "error",
+                "type": "string"
+              },
+              "v": {
+                "const": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "v",
+              "seq",
+              "type",
+              "message"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ChatStreamRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "description": "1 to 32768 bytes after trimming whitespace",
+            "minLength": 1,
+            "type": "string"
+          },
+          "thread_id": {
+            "description": "Existing conversation UUID. Shared gateways require employee ownership.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "const": "message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "content"
+        ],
+        "type": "object"
+      },
       "CodexAuthorizationFlow": {
         "properties": {
           "error": {
@@ -603,7 +794,7 @@
   "info": {
     "description": "Headless REST, WebSocket, and SSE API for the Owly autonomous agent runtime.",
     "title": "Owly Gateway API",
-    "version": "0.6.0"
+    "version": "0.6.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2594,6 +2785,31 @@
           }
         },
         "summary": "WebSocket bidirectional chat stream (auth via ?token=, Bearer header, or session cookie)"
+      }
+    },
+    "/ws/chat/stream": {
+      "get": {
+        "description": "Send one message. The server sends ordered frames starting at seq 0 and ends with done or error. The authoritative full_response is saved before done. Closing the socket cancels work. No replay or resumption. Providers without native streaming return an error.",
+        "operationId": "connectNativeChatStream",
+        "responses": {
+          "101": {
+            "description": "Switching Protocols to WebSocket"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "description": "Chat quota exceeded"
+          }
+        },
+        "summary": "Stream one authenticated chat turn over WebSocket",
+        "x-owly-stream-request": {
+          "$ref": "#/components/schemas/ChatStreamRequest"
+        },
+        "x-owly-stream-response": {
+          "$ref": "#/components/schemas/ChatStreamFrame"
+        },
+        "x-owly-stream-version": 1
       }
     }
   },
