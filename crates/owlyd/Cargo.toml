@@ -1,6 +1,6 @@
 [package]
 name = "owlyd"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 description = "Headless daemon binary for Owly (gateway, channels, cron, memory, and service management)."

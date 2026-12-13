@@ -524,7 +524,7 @@ impl OpenAiCodexProvider {
         input: Vec<ResponsesInput>,
         instructions: String,
         model: &str,
-    ) -> anyhow::Result<String> {
+    ) -> anyhow::Result<reqwest::Response> {
         let use_gateway_api_key_auth = self.custom_endpoint && self.gateway_api_key.is_some();
         let profile = match self
             .auth
@@ -637,7 +637,7 @@ impl OpenAiCodexProvider {
             return Err(super::api_error("OpenAI Codex", response).await);
         }
 
-        decode_responses_body(response).await
+        Ok(response)
     }
 }
 
@@ -669,8 +669,10 @@ impl Provider for OpenAiCodexProvider {
         let prepared = crate::multimodal::prepare_messages_for_provider(&messages, &config).await?;
 
         let (instructions, input) = build_responses_input(&prepared.messages);
-        self.send_responses_request(input, instructions, model)
-            .await
+        let response = self
+            .send_responses_request(input, instructions, model)
+            .await?;
+        decode_responses_body(response).await
     }
 
     async fn chat_with_history(
@@ -684,8 +686,26 @@ impl Provider for OpenAiCodexProvider {
         let prepared = crate::multimodal::prepare_messages_for_provider(messages, &config).await?;
 
         let (instructions, input) = build_responses_input(&prepared.messages);
-        self.send_responses_request(input, instructions, model)
-            .await
+        let response = self
+            .send_responses_request(input, instructions, model)
+            .await?;
+        decode_responses_body(response).await
+    }
+
+    async fn chat_stream(
+        &self,
+        request: super::ChatRequest<'_>,
+        model: &str,
+        _temperature: f64,
+        stream: &dyn super::streaming::TurnStream,
+    ) -> anyhow::Result<super::ChatResponse> {
+        // The local agent prepares images and prompt-guided tools. Shared
+        // requests must never resolve user-supplied file paths on the host.
+        let (instructions, input) = build_responses_input(request.messages);
+        let response = self
+            .send_responses_request(input, instructions, model)
+            .await?;
+        super::streaming::decode(response, super::streaming::Protocol::Responses, stream).await
     }
 }
 

@@ -11,7 +11,7 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, State, WebSocketUpgrade},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
@@ -85,6 +85,52 @@ pub(super) async fn send(
     headers: HeaderMap,
     Json(body): Json<ApiChatBody>,
 ) -> Result<Response, Response> {
+    let reply = turn(state, headers, body, None).await?;
+    Ok(Json(reply).into_response())
+}
+
+#[derive(serde::Serialize)]
+struct Reply {
+    response: String,
+    model: String,
+    thread_id: String,
+}
+
+pub(super) async fn stream(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Result<Response, Response> {
+    use crate::gateway::streaming;
+    let id = employee(&state, &headers)?;
+    let auth_state = state.clone();
+    let auth_headers = headers.clone();
+    Ok(streaming::upgrade(
+        ws,
+        move || employee(&auth_state, &auth_headers).ok() == Some(id),
+        move |body, events| async move {
+            let reply = turn(state, headers, body, Some(events.as_ref()))
+                .await
+                .map_err(|error| match error.status() {
+                    StatusCode::NOT_FOUND => "Session not found",
+                    StatusCode::CONFLICT => "A turn is already running in this session",
+                    StatusCode::TOO_MANY_REQUESTS => "Too many chat requests for this employee",
+                    StatusCode::SERVICE_UNAVAILABLE => "The host's model provider is unavailable",
+                    StatusCode::NOT_IMPLEMENTED => streaming::UNSUPPORTED,
+                    StatusCode::GATEWAY_TIMEOUT => "Model response timed out",
+                    _ => "Chat request failed",
+                })?;
+            Ok((reply.response, reply.thread_id))
+        },
+    ))
+}
+
+async fn turn(
+    state: SharedState,
+    headers: HeaderMap,
+    body: ApiChatBody,
+    stream: Option<&dyn providers::streaming::TurnStream>,
+) -> Result<Reply, Response> {
     let employee_id = employee(&state, &headers)?;
     let message = body.message.trim();
     if message.is_empty() || message.len() > 32 * 1024 {
@@ -124,6 +170,12 @@ pub(super) async fn send(
     let config = chat.config.lock().clone();
     let raw_provider = config.default_provider.as_deref().unwrap_or("openai");
     let provider_name = providers::canonical_provider_name(raw_provider);
+    if stream.is_some() && !matches!(provider_name, "openai" | "openai-codex") {
+        return Err(error(
+            StatusCode::NOT_IMPLEMENTED,
+            crate::gateway::streaming::UNSUPPORTED,
+        ));
+    }
     if !crate::config::provider_migration::is_supported_provider(raw_provider) {
         return Err(error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -189,21 +241,44 @@ pub(super) async fn send(
         ));
     }
     messages.push(ChatMessage::user(message));
-    let response = tokio::time::timeout(
-        Duration::from_secs(120),
-        provider.chat(
-            ChatRequest {
-                messages: &messages,
-                tools: None,
-            },
-            &model,
-            config.default_temperature,
-        ),
-    )
+    let request = ChatRequest {
+        messages: &messages,
+        tools: None,
+    };
+    let response = tokio::time::timeout(Duration::from_secs(120), async {
+        match stream {
+            Some(stream) => {
+                provider
+                    .chat_stream(request, &model, config.default_temperature, stream)
+                    .await
+            }
+            None => {
+                provider
+                    .chat(request, &model, config.default_temperature)
+                    .await
+            }
+        }
+    })
     .await
     .map_err(|_| error(StatusCode::GATEWAY_TIMEOUT, "Model response timed out"))?
-    .map_err(|_| error(StatusCode::BAD_GATEWAY, "Model request failed"))?
+    .map_err(|err| {
+        if stream.is_some() && err.is::<providers::streaming::StreamingUnsupported>() {
+            error(
+                StatusCode::NOT_IMPLEMENTED,
+                crate::gateway::streaming::UNSUPPORTED,
+            )
+        } else {
+            error(StatusCode::BAD_GATEWAY, "Model request failed")
+        }
+    })?
     .text
+    .map(|text| {
+        if stream.is_some() {
+            providers::streaming::display_text(&text)
+        } else {
+            text
+        }
+    })
     .filter(|text| !text.trim().is_empty())
     .ok_or_else(|| error(StatusCode::BAD_GATEWAY, "Model did not return text"))?;
     employee(&state, &headers)?;
@@ -225,7 +300,11 @@ pub(super) async fn send(
         .await
         .map_err(storage_error)?;
     employee(&state, &headers)?;
-    Ok(Json(json!({ "response": response, "model": model, "thread_id": id })).into_response())
+    Ok(Reply {
+        response,
+        model,
+        thread_id: id,
+    })
 }
 
 pub(super) async fn history(

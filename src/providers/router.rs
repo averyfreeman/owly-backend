@@ -137,6 +137,20 @@ impl Provider for RouterProvider {
         provider.chat(request, &resolved_model, temperature).await
     }
 
+    async fn chat_stream(
+        &self,
+        request: ChatRequest<'_>,
+        model: &str,
+        temperature: f64,
+        stream: &dyn super::streaming::TurnStream,
+    ) -> anyhow::Result<ChatResponse> {
+        let (index, resolved_model) = self.resolve(model);
+        self.providers[index]
+            .1
+            .chat_stream(request, &resolved_model, temperature, stream)
+            .await
+    }
+
     async fn chat_with_tools(
         &self,
         messages: &[ChatMessage],

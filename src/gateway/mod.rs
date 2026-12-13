@@ -22,6 +22,7 @@ pub mod openapi;
 pub(crate) mod shared;
 pub mod sse;
 pub mod static_files;
+mod streaming;
 pub mod ws;
 
 #[cfg(test)]
@@ -679,6 +680,7 @@ async fn run_gateway_inner(
         .route("/api/events", get(sse::handle_sse_events))
         // ── WebSocket agent chat ──
         .route("/ws/chat", get(ws::handle_ws_chat))
+        .route("/ws/chat/stream", get(streaming::local))
         // ── Deprecated browser dashboard routes ──
         .route("/_app/{*path}", get(static_files::handle_static))
         // ── Config PUT with larger body limit ──

@@ -57,6 +57,8 @@ impl ResponseMessage {
 #[derive(Debug, Serialize)]
 struct NativeChatRequest {
     model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stream: Option<bool>,
     messages: Vec<NativeMessage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     temperature: Option<f64>,
@@ -324,6 +326,34 @@ impl OpenAiProvider {
         crate::config::build_runtime_proxy_client_with_timeouts("provider.openai", 120, 10)
     }
 
+    async fn send_chat(
+        &self,
+        request: ProviderChatRequest<'_>,
+        model: &str,
+        temperature: f64,
+        stream: Option<bool>,
+    ) -> anyhow::Result<reqwest::Response> {
+        let credential = self.credential.as_ref().ok_or_else(|| {
+            anyhow::anyhow!("OpenAI API key not set. Set OPENAI_API_KEY or edit config.toml.")
+        })?;
+        let tools = Self::convert_tools(request.tools);
+        let native_request = NativeChatRequest {
+            model: model.to_string(),
+            stream,
+            messages: Self::convert_messages(request.messages),
+            temperature: Self::request_temperature(model, temperature),
+            tool_choice: tools.as_ref().map(|_| "auto".to_string()),
+            tools,
+        };
+        Ok(self
+            .http_client()
+            .post(format!("{}/chat/completions", self.base_url))
+            .bearer_auth(credential)
+            .json(&native_request)
+            .send()
+            .await?)
+    }
+
     fn request_temperature(model: &str, temperature: f64) -> Option<f64> {
         let normalized = model.trim().to_ascii_lowercase();
         let uses_fixed_default_temperature = normalized == "gpt-5-mini"
@@ -400,26 +430,7 @@ impl Provider for OpenAiProvider {
         model: &str,
         temperature: f64,
     ) -> anyhow::Result<ProviderChatResponse> {
-        let credential = self.credential.as_ref().ok_or_else(|| {
-            anyhow::anyhow!("OpenAI API key not set. Set OPENAI_API_KEY or edit config.toml.")
-        })?;
-
-        let tools = Self::convert_tools(request.tools);
-        let native_request = NativeChatRequest {
-            model: model.to_string(),
-            messages: Self::convert_messages(request.messages),
-            temperature: Self::request_temperature(model, temperature),
-            tool_choice: tools.as_ref().map(|_| "auto".to_string()),
-            tools,
-        };
-
-        let response = self
-            .http_client()
-            .post(format!("{}/chat/completions", self.base_url))
-            .header("Authorization", format!("Bearer {credential}"))
-            .json(&native_request)
-            .send()
-            .await?;
+        let response = self.send_chat(request, model, temperature, None).await?;
 
         if !response.status().is_success() {
             return Err(super::api_error("OpenAI", response).await);
@@ -439,6 +450,28 @@ impl Provider for OpenAiProvider {
         let mut result = Self::parse_native_response(message);
         result.usage = usage;
         Ok(result)
+    }
+
+    async fn chat_stream(
+        &self,
+        request: ProviderChatRequest<'_>,
+        model: &str,
+        temperature: f64,
+        stream: &dyn super::streaming::TurnStream,
+    ) -> anyhow::Result<ProviderChatResponse> {
+        let response = self
+            .send_chat(request, model, temperature, Some(true))
+            .await?;
+        anyhow::ensure!(
+            response.status().is_success(),
+            "OpenAI streaming request failed"
+        );
+        super::streaming::decode(
+            response,
+            super::streaming::Protocol::ChatCompletions,
+            stream,
+        )
+        .await
     }
 
     fn supports_native_tools(&self) -> bool {
@@ -470,6 +503,7 @@ impl Provider for OpenAiProvider {
 
         let native_request = NativeChatRequest {
             model: model.to_string(),
+            stream: None,
             messages: Self::convert_messages(messages),
             temperature: Self::request_temperature(model, temperature),
             tool_choice: native_tools.as_ref().map(|_| "auto".to_string()),

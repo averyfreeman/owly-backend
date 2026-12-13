@@ -780,6 +780,23 @@ impl Provider for ReliableProvider {
         )
     }
 
+    async fn chat_stream(
+        &self,
+        request: ChatRequest<'_>,
+        model: &str,
+        temperature: f64,
+        stream: &dyn super::streaming::TurnStream,
+    ) -> anyhow::Result<ChatResponse> {
+        // Retrying a partially emitted turn can repeat text or side effects.
+        let (_, primary) = self
+            .providers
+            .first()
+            .ok_or(super::streaming::StreamingUnsupported)?;
+        primary
+            .chat_stream(request, model, temperature, stream)
+            .await
+    }
+
     fn supports_streaming(&self) -> bool {
         self.providers.iter().any(|(_, p)| p.supports_streaming())
     }
