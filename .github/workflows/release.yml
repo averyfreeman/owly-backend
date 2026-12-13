@@ -2,6 +2,8 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
   workflow_dispatch:
@@ -34,6 +36,7 @@ jobs:
     name: Validate release inputs
     runs-on: ubuntu-latest
     outputs:
+      should_release: ${{ steps.meta.outputs.should_release }}
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
@@ -41,35 +44,106 @@ jobs:
       - uses: actions/checkout@v7
       - id: meta
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "${{ github.event_name }}" == "push" ]]; then
+
+          cargo_v="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
+
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref_type }}" == "tag" ]]; then
             v="${GITHUB_REF_NAME#v}"
+            channel="stable"
+          elif [[ "${{ github.event_name }}" == "push" ]]; then
+            v="$cargo_v"
             channel="stable"
           else
             v="${{ inputs.version }}"
             channel="${{ inputs.channel }}"
           fi
-          [[ "$v" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.[0-9]+)?$ ]]
 
+          [[ "$v" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-beta\.[0-9]+)?$ ]]
           base_v="${v%%-*}"
-          cargo_v="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
+
           if [[ "$cargo_v" != "$base_v" ]]; then
             echo "Cargo.toml version ($cargo_v) does not match release version ($base_v)" >&2
             exit 1
           fi
 
+          python3 - "$base_v" <<'PY'
+          import glob, json, sys, tomllib
+
+          expected = sys.argv[1]
+          for path in sorted(glob.glob("crates/*/Cargo.toml")):
+              ver = tomllib.load(open(path, "rb"))["package"]["version"]
+              if ver != expected:
+                  sys.exit(f"{path} version ({ver}) does not match release version ({expected})")
+
+          openapi_v = json.load(open("docs/openapi.json"))["info"]["version"]
+          if openapi_v != expected:
+              sys.exit(f"docs/openapi.json version ({openapi_v}) does not match release version ({expected})")
+          PY
+
+          tag="v$v"
+          should_release="true"
+
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref_type }}" == "branch" ]]; then
+            if release_json="$(gh release view "$tag" --json isDraft,assets 2>/dev/null)"; then
+              if RELEASE_JSON="$release_json" python3 - <<'PY'
+          import json, os, sys
+          data = json.loads(os.environ["RELEASE_JSON"])
+          required = {
+              "owly-x86_64-unknown-linux-gnu.tar.gz",
+              "owly-aarch64-unknown-linux-gnu.tar.gz",
+              "owly-aarch64-apple-darwin.tar.gz",
+              "SHA256SUMS",
+          }
+          assets = {a["name"] for a in data.get("assets", [])}
+          sys.exit(0 if (not data.get("isDraft") and required.issubset(assets)) else 1)
+          PY
+              then
+                should_release="false"
+                echo "Release $tag is already published with all required assets; skipping automatic push release."
+                echo "### Release skipped" >> "$GITHUB_STEP_SUMMARY"
+                echo "GitHub Release \`$tag\` is already published with all required target archives. Bump \`Cargo.toml\` (plus workspace crates and \`docs/openapi.json\`) and push to \`main\`—or run \`workflow_dispatch\`—to publish a new release." >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "Release $tag exists but is draft or missing assets; rebuilding and publishing."
+              fi
+            else
+              echo "Release $tag does not exist yet; triggering automatic release from main."
+            fi
+          fi
+
+          echo "should_release=$should_release" >> "$GITHUB_OUTPUT"
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if [[ "$channel" == "beta" || "$v" == *-beta.* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
+  test:
+    name: Verify formatting & tests
+    needs: validate
+    if: needs.validate.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run workspace tests
+        run: cargo test --workspace --locked
+
   build:
     name: Build ${{ matrix.target }}
     needs: validate
+    if: needs.validate.outputs.should_release == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -106,7 +180,8 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [validate, build]
+    needs: [validate, test, build]
+    if: needs.validate.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -114,16 +189,19 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Generate SHA256SUMS
-        working-directory: dist
+      - name: Stage OpenAPI snapshot & generate SHA256SUMS
+        shell: bash
         run: |
           set -euo pipefail
+          cp docs/openapi.json dist/openapi.json
+          cd dist
           for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
             test -f "owly-${target}.tar.gz"
           done
-          sha256sum owly-*.tar.gz > SHA256SUMS
+          sha256sum owly-*.tar.gz openapi.json > SHA256SUMS
           cat SHA256SUMS
       - name: Create or update release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -133,9 +211,20 @@ jobs:
           if [[ "${{ needs.validate.outputs.prerelease }}" == "true" ]]; then
             flags+=(--prerelease)
           fi
+
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/owly-*.tar.gz dist/SHA256SUMS --clobber
+            gh release upload "$tag" dist/owly-*.tar.gz dist/openapi.json dist/SHA256SUMS --clobber
+            gh release edit "$tag" --draft=false ${flags[@]+"${flags[@]}"}
           else
-            gh release create "$tag" dist/owly-*.tar.gz dist/SHA256SUMS \
-              --title "$tag" --generate-notes "${flags[@]}"
+            existing_peeled="$(git ls-remote --tags origin "refs/tags/${tag}^{}" | awk '{print $1}')"
+            existing_direct="$(git ls-remote --tags origin "refs/tags/${tag}" | awk '{print $1}')"
+            existing_sha="${existing_peeled:-$existing_direct}"
+            if [[ -n "$existing_sha" && "$existing_sha" != "${GITHUB_SHA}" ]]; then
+              echo "Updating unpublished stale tag ${tag} (${existing_sha} -> ${GITHUB_SHA})"
+              git tag -f "$tag" "${GITHUB_SHA}"
+              git push origin "refs/tags/${tag}" --force
+            fi
+            gh release create "$tag" dist/owly-*.tar.gz dist/openapi.json dist/SHA256SUMS \
+              --target "${GITHUB_SHA}" \
+              --title "$tag" --generate-notes ${flags[@]+"${flags[@]}"}
           fi
