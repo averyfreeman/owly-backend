@@ -24,6 +24,8 @@ pub struct GeminiProvider {
     auth_service: Option<AuthService>,
     /// Override profile name for managed auth.
     auth_profile_override: Option<String>,
+    /// Optional custom Gemini REST API base URL (defaults to Google AI `PUBLIC_API_ENDPOINT`).
+    custom_base_url: Option<String>,
 }
 
 /// Mutable OAuth token state — supports runtime refresh for long-lived processes.
@@ -455,6 +457,7 @@ impl GeminiProvider {
             oauth_index: Arc::new(tokio::sync::Mutex::new(0)),
             auth_service: None,
             auth_profile_override: None,
+            custom_base_url: None,
         }
     }
 
@@ -470,6 +473,16 @@ impl GeminiProvider {
         api_key: Option<&str>,
         auth_service: AuthService,
         profile_override: Option<String>,
+    ) -> Self {
+        Self::new_with_auth_and_base_url(api_key, auth_service, profile_override, None)
+    }
+
+    /// Create a new Gemini provider with managed OAuth and an optional custom API base URL.
+    pub fn new_with_auth_and_base_url(
+        api_key: Option<&str>,
+        auth_service: AuthService,
+        profile_override: Option<String>,
+        custom_base_url: Option<String>,
     ) -> Self {
         let oauth_cred_paths = Self::discover_oauth_cred_paths();
 
@@ -528,6 +541,9 @@ impl GeminiProvider {
                 None
             },
             auth_profile_override: profile_override,
+            custom_base_url: custom_base_url
+                .and_then(|url| Self::normalize_non_empty(&url))
+                .map(|url| url.trim_end_matches('/').to_string()),
         }
     }
 
@@ -782,6 +798,22 @@ impl GeminiProvider {
     /// "400 Bad Request: API key not valid" errors.
     /// See: https://github.com/google-gemini/gemini-cli/issues/19200
     fn build_generate_content_url(model: &str, auth: &GeminiAuth) -> String {
+        Self::build_generate_content_url_for_endpoint(PUBLIC_API_ENDPOINT, model, auth)
+    }
+
+    fn build_generate_content_url_with_base(&self, model: &str, auth: &GeminiAuth) -> String {
+        let endpoint = self
+            .custom_base_url
+            .as_deref()
+            .unwrap_or(PUBLIC_API_ENDPOINT);
+        Self::build_generate_content_url_for_endpoint(endpoint, model, auth)
+    }
+
+    fn build_generate_content_url_for_endpoint(
+        endpoint: &str,
+        model: &str,
+        auth: &GeminiAuth,
+    ) -> String {
         match auth {
             GeminiAuth::OAuthToken(_) | GeminiAuth::ManagedOAuth => {
                 // OAuth tokens are scoped for the internal Code Assist API.
@@ -790,7 +822,10 @@ impl GeminiProvider {
             }
             _ => {
                 let model_name = Self::format_model_name(model);
-                let base_url = format!("{PUBLIC_API_ENDPOINT}/{model_name}:generateContent");
+                let base_url = format!(
+                    "{}/{model_name}:generateContent",
+                    endpoint.trim_end_matches('/')
+                );
 
                 if auth.is_api_key() {
                     format!("{base_url}?key={}", auth.api_key_credential())
@@ -995,7 +1030,7 @@ impl GeminiProvider {
             },
         };
 
-        let url = Self::build_generate_content_url(model, auth);
+        let url = self.build_generate_content_url_with_base(model, auth);
 
         let mut response = self
             .build_generate_content_request(
@@ -1354,6 +1389,7 @@ mod tests {
             oauth_index: Arc::new(tokio::sync::Mutex::new(0)),
             auth_service: None,
             auth_profile_override: None,
+            custom_base_url: None,
         }
     }
 
@@ -2127,6 +2163,7 @@ mod tests {
             oauth_index: Arc::new(tokio::sync::Mutex::new(0)),
             auth_service: None, // Missing auth_service
             auth_profile_override: None,
+            custom_base_url: None,
         };
 
         let result = provider.warmup().await;

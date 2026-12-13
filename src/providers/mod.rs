@@ -828,6 +828,10 @@ fn resolve_provider_credential(name: &str, credential_override: Option<&str>) ->
     let provider_env_candidates: Vec<&str> = match name {
         "anthropic" => vec!["ANTHROPIC_OAUTH_TOKEN", "ANTHROPIC_API_KEY"],
         "openai" => vec!["OPENAI_API_KEY"],
+        "openrouter" => vec!["OPENROUTER_API_KEY"],
+        "gemini" | "google" | "google-gemini" | "vertex" | "vertex-ai" => {
+            vec!["GEMINI_API_KEY", "GOOGLE_API_KEY"]
+        }
         "venice" => vec!["VENICE_API_KEY"],
         "groq" => vec!["GROQ_API_KEY"],
         "mistral" => vec!["MISTRAL_API_KEY"],
@@ -1021,7 +1025,74 @@ fn create_provider_with_url_and_options(
         "openai" => Ok(Box::new(openai::OpenAiProvider::with_base_url(
             api_url, key,
         ))),
-        "gemini" | "google" | "google-gemini" => {
+        "openrouter" => {
+            let base_url = api_url
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or(catalog::OPENROUTER_DEFAULT_ENDPOINT);
+            Ok(Box::new(OpenAiCompatibleProvider::new_with_vision(
+                "OpenRouter",
+                base_url,
+                key,
+                AuthStyle::Bearer,
+                true,
+            )))
+        }
+        "compatible" | "custom" | "local" | "openai-compatible" => {
+            let raw_url = api_url
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or(catalog::COMPATIBLE_DEFAULT_ENDPOINT);
+            let base_url = parse_custom_provider_url(
+                raw_url,
+                "Compatible provider",
+                catalog::COMPATIBLE_DEFAULT_ENDPOINT,
+            )?;
+            Ok(Box::new(OpenAiCompatibleProvider::new_with_vision(
+                "Compatible",
+                &base_url,
+                key,
+                AuthStyle::Bearer,
+                true,
+            )))
+        }
+        "gemini" | "google" | "google-gemini" | "vertex" | "vertex-ai" => {
+            let custom_url = api_url.map(str::trim).filter(|value| !value.is_empty());
+            if let Some(raw_url) = custom_url {
+                let normalized = parse_custom_provider_url(
+                    raw_url,
+                    "Google Gemini / Vertex AI provider",
+                    catalog::GEMINI_DEFAULT_ENDPOINT,
+                )?;
+                let is_openai_compat = normalized.contains("/endpoints/openapi")
+                    || normalized.trim_end_matches('/').ends_with("/openai")
+                    || (normalized.contains("aiplatform.googleapis.com")
+                        && normalized.contains("openapi"));
+                if is_openai_compat {
+                    return Ok(Box::new(OpenAiCompatibleProvider::new_with_vision(
+                        "Google Gemini / Vertex AI",
+                        &normalized,
+                        key,
+                        AuthStyle::Bearer,
+                        true,
+                    )));
+                }
+                let state_dir = options.owly_dir.clone().unwrap_or_else(|| {
+                    directories::UserDirs::new().map_or_else(
+                        || PathBuf::from(".owly"),
+                        |dirs| dirs.home_dir().join(".owly"),
+                    )
+                });
+                let auth_service = AuthService::new(&state_dir, options.secrets_encrypt);
+                return Ok(Box::new(
+                    gemini::GeminiProvider::new_with_auth_and_base_url(
+                        key,
+                        auth_service,
+                        options.auth_profile_override.clone(),
+                        Some(normalized),
+                    ),
+                ));
+            }
             let state_dir = options.owly_dir.clone().unwrap_or_else(|| {
                 directories::UserDirs::new().map_or_else(
                     || PathBuf::from(".owly"),
@@ -1586,9 +1657,21 @@ pub fn list_providers() -> Vec<ProviderInfo> {
         },
         ProviderInfo {
             name: "gemini",
-            display_name: "Google Gemini",
-            aliases: &["google", "google-gemini"],
+            display_name: "Google Gemini / Vertex AI",
+            aliases: &["google", "google-gemini", "vertex", "vertex-ai"],
             local: false,
+        },
+        ProviderInfo {
+            name: "openrouter",
+            display_name: "OpenRouter",
+            aliases: &[],
+            local: false,
+        },
+        ProviderInfo {
+            name: "compatible",
+            display_name: "Local / Custom Endpoint",
+            aliases: &["custom", "local", "openai-compatible"],
+            local: true,
         },
         // ── OpenAI-compatible providers ──────────────────────
         ProviderInfo {

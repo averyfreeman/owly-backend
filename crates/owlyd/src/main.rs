@@ -348,11 +348,18 @@ mod tests {
     #[test]
     fn daemon_startup_rejects_unsupported_default_provider() {
         let mut config = Config::default();
-        config.default_provider = Some("openrouter".to_owned());
+        config.default_provider = Some("bedrock".to_owned());
         let error = validate_startup_provider(&config).unwrap_err();
         assert!(error.to_string().contains("migrate-provider"));
 
-        for supported in ["openai", "openai-codex", "anthropic", "gemini"] {
+        for supported in [
+            "openai",
+            "openai-codex",
+            "openrouter",
+            "anthropic",
+            "gemini",
+            "compatible",
+        ] {
             config.default_provider = Some(supported.to_owned());
             assert!(validate_startup_provider(&config).is_ok());
         }

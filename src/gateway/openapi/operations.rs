@@ -284,6 +284,43 @@ pub(super) fn extend_document(document: &mut Value) {
         "400": {"description": "Invalid TOML or configuration"},
         "401": {"$ref": "#/components/responses/Unauthorized"}
     });
+    paths["/api/config/schema"]["get"] = json!({
+        "operationId": "getRuntimeConfigurationSchema",
+        "summary": "Read live configuration schema metadata, active providers, restart-required sections, host path suggestions, and masked config JSON",
+        "responses": {
+            "200": json_response("Configuration schema and masked live config", json!({
+                "type": "object",
+                "required": [
+                    "schema_version",
+                    "supported_providers",
+                    "restart_required_sections",
+                    "restart_required_root_keys",
+                    "path_suggestions",
+                    "config_json"
+                ],
+                "properties": {
+                    "schema_version": { "type": "string", "const": "owly.config_schema.v1" },
+                    "supported_providers": { "type": "array", "items": { "type": "object" } },
+                    "restart_required_sections": { "type": "array", "items": { "type": "string" } },
+                    "restart_required_root_keys": { "type": "array", "items": { "type": "string" } },
+                    "path_suggestions": {
+                        "type": "object",
+                        "properties": {
+                            "workspace_dir": { "type": "string" },
+                            "config_path": { "type": "string" },
+                            "config_dir": { "type": "string" },
+                            "skills_dir": { "type": "string" },
+                            "runtime_trace_path": { "type": "string" },
+                            "audit_log_path": { "type": "string" },
+                            "estop_state_file": { "type": "string" }
+                        }
+                    },
+                    "config_json": { "type": "object" }
+                }
+            })),
+            "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+    });
 
     document["components"]["responses"]["Unauthorized"] =
         json!({"description": "Authentication required"});
@@ -342,6 +379,56 @@ pub(super) fn extend_document(document: &mut Value) {
             "selected": { "type": "boolean" }
         }
     });
+    schemas["ProviderConfigUpdateRequest"] = json!({
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+            "api_url": { "type": ["string", "null"], "description": "Custom endpoint base URL (http:// or https://)" },
+            "model": { "type": ["string", "null"], "description": "Default model identifier for this provider" },
+            "api_key": { "type": ["string", "null"], "writeOnly": true, "description": "Optional API key (encrypted at rest when secrets.encrypt is enabled)" },
+            "clear_api_key": { "type": "boolean", "default": false },
+            "set_as_default": { "type": "boolean", "default": true }
+        }
+    });
+    schemas["ProviderConfigUpdateResponse"] = json!({
+        "type": "object",
+        "required": ["status", "provider_id", "api_url", "api_key_configured", "restart_required"],
+        "properties": {
+            "status": { "type": "string", "const": "ok" },
+            "provider_id": { "type": "string", "enum": ["openrouter", "gemini", "compatible"] },
+            "default_provider": { "type": ["string", "null"] },
+            "api_url": { "type": "string" },
+            "model": { "type": ["string", "null"] },
+            "api_key_configured": { "type": "boolean" },
+            "restart_required": { "type": "boolean" }
+        }
+    });
+    schemas["ProviderTestRequest"] = json!({
+        "type": "object",
+        "required": ["provider_id"],
+        "additionalProperties": false,
+        "properties": {
+            "provider_id": { "type": "string", "enum": ["openai-api", "openrouter", "gemini", "compatible"] },
+            "api_url": { "type": ["string", "null"] },
+            "api_key": { "type": ["string", "null"], "writeOnly": true },
+            "model": { "type": ["string", "null"] }
+        }
+    });
+    schemas["ProviderTestResult"] = json!({
+        "type": "object",
+        "required": ["ok", "status", "provider_id", "endpoint", "latency_ms", "model_count", "sample_models", "message"],
+        "properties": {
+            "ok": { "type": "boolean" },
+            "status": { "type": "string", "enum": ["reachable", "unauthorized", "forbidden", "not_found", "unreachable", "invalid_url"] },
+            "provider_id": { "type": "string" },
+            "endpoint": { "type": "string" },
+            "http_status": { "type": "integer" },
+            "latency_ms": { "type": "integer", "minimum": 0 },
+            "model_count": { "type": "integer", "minimum": 0 },
+            "sample_models": { "type": "array", "items": { "type": "string" } },
+            "message": { "type": "string" }
+        }
+    });
 }
 
 fn extend_openai_api_credential_operations(paths: &mut Value) {
@@ -383,6 +470,30 @@ fn extend_openai_api_credential_operations(paths: &mut Value) {
         "security": security(),
         "responses": {
             "200": json_response("Credential verification state", json!({ "$ref": "#/components/schemas/OpenAiApiCredentialVerification" })),
+            "401": { "$ref": "#/components/responses/Unauthorized" }
+        }
+    });
+    paths["/api/providers/{provider_id}/config"]["put"] = json!({
+        "operationId": "configureInferenceProvider",
+        "summary": "Configure OpenRouter, Google Gemini / Vertex AI, or Local/Custom OpenAI-compatible endpoint settings",
+        "security": security(),
+        "parameters": [path_parameter("provider_id")],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProviderConfigUpdateRequest" } } } },
+        "responses": {
+            "200": json_response("Provider configuration saved", json!({ "$ref": "#/components/schemas/ProviderConfigUpdateResponse" })),
+            "400": { "description": "Invalid endpoint URL or configuration" },
+            "401": { "$ref": "#/components/responses/Unauthorized" },
+            "404": { "description": "Provider does not support generic endpoint configuration" }
+        }
+    });
+    paths["/api/providers/test"]["post"] = json!({
+        "operationId": "testInferenceProviderEndpoint",
+        "summary": "Probe a provider endpoint (/models) with bounded timeout to verify reachability and credentials",
+        "security": security(),
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProviderTestRequest" } } } },
+        "responses": {
+            "200": json_response("Endpoint probe outcome", json!({ "$ref": "#/components/schemas/ProviderTestResult" })),
+            "400": { "description": "Unsupported provider or invalid request" },
             "401": { "$ref": "#/components/responses/Unauthorized" }
         }
     });

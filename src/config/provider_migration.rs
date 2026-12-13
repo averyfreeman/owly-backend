@@ -188,7 +188,7 @@ pub fn is_supported_provider(provider: &str) -> bool {
     }
     matches!(
         crate::providers::canonical_provider_name(trimmed),
-        "openai" | "openai-codex" | "anthropic" | "gemini" | "compatible"
+        "openai" | "openai-codex" | "openrouter" | "anthropic" | "gemini" | "compatible"
     )
 }
 
@@ -241,11 +241,14 @@ mod tests {
         assert!(is_supported_provider("openai"));
         assert!(is_supported_provider("openai-codex"));
         assert!(is_supported_provider("codex"));
+        assert!(is_supported_provider("openrouter"));
         assert!(is_supported_provider("anthropic"));
         assert!(is_supported_provider("gemini"));
         assert!(is_supported_provider("google"));
+        assert!(is_supported_provider("vertex"));
+        assert!(is_supported_provider("compatible"));
         assert!(is_supported_provider("custom:http://localhost:11434/v1"));
-        assert!(!is_supported_provider("openrouter"));
+        assert!(!is_supported_provider("bedrock"));
         assert!(!is_supported_provider("codex-app-server"));
     }
 
@@ -254,9 +257,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         let original = r#"
-default_provider = "openrouter"
-default_model = "openrouter-fixture-model"
-api_key = "fixture-anthropic-secret"
+default_provider = "bedrock"
+default_model = "bedrock-fixture-model"
+api_key = "fixture-retired-secret"
 api_url = "https://old-provider.invalid/v1"
 openai_api_key = "fixture-openai-secret"
 
@@ -273,17 +276,17 @@ keep_me = "preserved"
             .await
             .unwrap();
 
-        assert_eq!(plan.from_provider, "openrouter");
+        assert_eq!(plan.from_provider, "bedrock");
         assert!(
             plan.changes
                 .iter()
                 .any(|change| change.contains("default_provider"))
         );
         assert!(plan.changes.iter().any(|change| change.contains("api_key")));
-        assert!(!plan.changes.join(" ").contains("fixture-anthropic-secret"));
+        assert!(!plan.changes.join(" ").contains("fixture-retired-secret"));
         assert!(plan.updated.contains("default_provider = \"openai\""));
-        assert!(!plan.updated.contains("openrouter-fixture-model"));
-        assert!(!plan.updated.contains("fixture-anthropic-secret"));
+        assert!(!plan.updated.contains("bedrock-fixture-model"));
+        assert!(!plan.updated.contains("fixture-retired-secret"));
         assert!(!plan.updated.contains("old-provider.invalid"));
         assert!(!plan.changes.join(" ").contains("old-provider.invalid"));
         assert!(plan.updated.contains("fixture-openai-secret"));
@@ -295,7 +298,7 @@ keep_me = "preserved"
     async fn applying_plan_keeps_original_in_unique_backup_and_writes_only_after_apply() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
-        let original = "default_provider = \"openrouter\"\napi_key = \"old-secret\"\n";
+        let original = "default_provider = \"bedrock\"\napi_key = \"old-secret\"\n";
         tokio::fs::write(&path, original).await.unwrap();
 
         let plan = MigrationPlan::preview(&path, ProviderChoice::ChatGpt)
@@ -315,7 +318,7 @@ keep_me = "preserved"
     async fn migration_does_not_overwrite_an_existing_backup() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
-        tokio::fs::write(&path, "default_provider = \"openrouter\"\n")
+        tokio::fs::write(&path, "default_provider = \"bedrock\"\n")
             .await
             .unwrap();
         let plan = MigrationPlan::preview(&path, ProviderChoice::OpenAi)
@@ -331,7 +334,7 @@ keep_me = "preserved"
         assert_ne!(first_backup, second_backup);
         assert_eq!(
             tokio::fs::read_to_string(first_backup).await.unwrap(),
-            "default_provider = \"openrouter\"\n"
+            "default_provider = \"bedrock\"\n"
         );
     }
 

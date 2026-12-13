@@ -369,6 +369,179 @@
         ],
         "type": "object"
       },
+      "ProviderConfigUpdateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "description": "Optional API key (encrypted at rest when secrets.encrypt is enabled)",
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true
+          },
+          "api_url": {
+            "description": "Custom endpoint base URL (http:// or https://)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clear_api_key": {
+            "default": false,
+            "type": "boolean"
+          },
+          "model": {
+            "description": "Default model identifier for this provider",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "set_as_default": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "ProviderConfigUpdateResponse": {
+        "properties": {
+          "api_key_configured": {
+            "type": "boolean"
+          },
+          "api_url": {
+            "type": "string"
+          },
+          "default_provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider_id": {
+            "enum": [
+              "openrouter",
+              "gemini",
+              "compatible"
+            ],
+            "type": "string"
+          },
+          "restart_required": {
+            "type": "boolean"
+          },
+          "status": {
+            "const": "ok",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "provider_id",
+          "api_url",
+          "api_key_configured",
+          "restart_required"
+        ],
+        "type": "object"
+      },
+      "ProviderTestRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true
+          },
+          "api_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider_id": {
+            "enum": [
+              "openai-api",
+              "openrouter",
+              "gemini",
+              "compatible"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id"
+        ],
+        "type": "object"
+      },
+      "ProviderTestResult": {
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "http_status": {
+            "type": "integer"
+          },
+          "latency_ms": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "model_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "provider_id": {
+            "type": "string"
+          },
+          "sample_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "reachable",
+              "unauthorized",
+              "forbidden",
+              "not_found",
+              "unreachable",
+              "invalid_url"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "status",
+          "provider_id",
+          "endpoint",
+          "latency_ms",
+          "model_count",
+          "sample_models",
+          "message"
+        ],
+        "type": "object"
+      },
       "SessionResponse": {
         "properties": {
           "authenticated": {
@@ -741,6 +914,88 @@
           }
         },
         "summary": "Update runtime config"
+      }
+    },
+    "/api/config/schema": {
+      "get": {
+        "operationId": "getRuntimeConfigurationSchema",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "config_json": {
+                      "type": "object"
+                    },
+                    "path_suggestions": {
+                      "properties": {
+                        "audit_log_path": {
+                          "type": "string"
+                        },
+                        "config_dir": {
+                          "type": "string"
+                        },
+                        "config_path": {
+                          "type": "string"
+                        },
+                        "estop_state_file": {
+                          "type": "string"
+                        },
+                        "runtime_trace_path": {
+                          "type": "string"
+                        },
+                        "skills_dir": {
+                          "type": "string"
+                        },
+                        "workspace_dir": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "restart_required_root_keys": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "restart_required_sections": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "schema_version": {
+                      "const": "owly.config_schema.v1",
+                      "type": "string"
+                    },
+                    "supported_providers": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "supported_providers",
+                    "restart_required_sections",
+                    "restart_required_root_keys",
+                    "path_suggestions",
+                    "config_json"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Configuration schema and masked live config"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "summary": "Read live configuration schema metadata, active providers, restart-required sections, host path suggestions, and masked config JSON"
       }
     },
     "/api/cost": {
@@ -1734,6 +1989,103 @@
           }
         ],
         "summary": "Read live Codex subscription usage windows, earned reset credits, and auto-apply reset policy"
+      }
+    },
+    "/api/providers/test": {
+      "post": {
+        "operationId": "testInferenceProviderEndpoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderTestResult"
+                }
+              }
+            },
+            "description": "Endpoint probe outcome"
+          },
+          "400": {
+            "description": "Unsupported provider or invalid request"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "ownerBearerAuth": []
+          }
+        ],
+        "summary": "Probe a provider endpoint (/models) with bounded timeout to verify reachability and credentials"
+      }
+    },
+    "/api/providers/{provider_id}/config": {
+      "put": {
+        "operationId": "configureInferenceProvider",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderConfigUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConfigUpdateResponse"
+                }
+              }
+            },
+            "description": "Provider configuration saved"
+          },
+          "400": {
+            "description": "Invalid endpoint URL or configuration"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Provider does not support generic endpoint configuration"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "ownerBearerAuth": []
+          }
+        ],
+        "summary": "Configure OpenRouter, Google Gemini / Vertex AI, or Local/Custom OpenAI-compatible endpoint settings"
       }
     },
     "/api/session/{thread_id}": {

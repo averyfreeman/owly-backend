@@ -602,6 +602,7 @@ async fn run_gateway_inner(
         )
         .route("/api/models/pricing", get(api::handle_api_models_pricing))
         .route("/api/config", get(api::handle_api_config_get))
+        .route("/api/config/schema", get(api::handle_api_config_schema))
         .route(
             "/api/settings/memory",
             get(memory_settings::get).patch(memory_settings::patch),
@@ -611,6 +612,11 @@ async fn run_gateway_inner(
         .route("/api/cron", post(api::handle_api_cron_add))
         .route("/api/cron/{id}", delete(api::handle_api_cron_delete))
         .route("/api/providers", get(api::handle_api_providers))
+        .route(
+            "/api/providers/{provider_id}/config",
+            put(api::handle_provider_config_put),
+        )
+        .route("/api/providers/test", post(api::handle_provider_test))
         .route(
             "/api/providers/openai-api/credential",
             get(api::handle_openai_api_credential_get)

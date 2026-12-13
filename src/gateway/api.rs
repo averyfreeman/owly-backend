@@ -20,6 +20,47 @@ pub struct OpenAiApiCredentialRequest {
     api_key: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderConfigUpdateRequest {
+    #[serde(default)]
+    api_url: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    api_key: Option<String>,
+    #[serde(default)]
+    clear_api_key: Option<bool>,
+    #[serde(default)]
+    set_as_default: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderTestRequest {
+    provider_id: String,
+    #[serde(default)]
+    api_url: Option<String>,
+    #[serde(default)]
+    api_key: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+}
+
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+pub struct ProviderTestResult {
+    ok: bool,
+    status: &'static str,
+    provider_id: String,
+    endpoint: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    http_status: Option<u16>,
+    latency_ms: u64,
+    model_count: usize,
+    sample_models: Vec<String>,
+    message: String,
+}
+
 /// GET /api/providers/openai-api/credential — inspect credential source without returning it.
 pub async fn handle_openai_api_credential_get(
     State(state): State<AppState>,
@@ -115,6 +156,496 @@ pub async fn handle_openai_api_credential_verify(
 
 fn credential_error(status: StatusCode, message: &str) -> Response {
     (status, Json(serde_json::json!({ "error": message }))).into_response()
+}
+
+fn normalize_configurable_provider_id(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "openrouter" => Some("openrouter"),
+        "gemini" | "google" | "google-gemini" | "vertex" | "vertex-ai" => Some("gemini"),
+        "compatible" | "custom" | "local" | "openai-compatible" => Some("compatible"),
+        _ => None,
+    }
+}
+
+fn normalize_probe_provider_id(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "openai" | "openai-api" => Some("openai-api"),
+        other => normalize_configurable_provider_id(other),
+    }
+}
+
+fn validate_http_url(raw: &str) -> Result<String, &'static str> {
+    let trimmed = raw.trim();
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| "Endpoint URL must be a valid URL")?;
+    match parsed.scheme() {
+        "http" | "https" => {}
+        _ => return Err("Endpoint URL must start with http:// or https://"),
+    }
+    if parsed.host_str().is_none() {
+        return Err("Endpoint URL must include a host");
+    }
+    Ok(trimmed.trim_end_matches('/').to_string())
+}
+
+fn default_endpoint_for_provider(provider_id: &str) -> &'static str {
+    match provider_id {
+        "openrouter" => crate::providers::catalog::OPENROUTER_DEFAULT_ENDPOINT,
+        "gemini" => crate::providers::catalog::GEMINI_DEFAULT_ENDPOINT,
+        "compatible" => crate::providers::catalog::COMPATIBLE_DEFAULT_ENDPOINT,
+        _ => "https://api.openai.com/v1",
+    }
+}
+
+fn provider_env_key(provider_id: &str) -> Option<String> {
+    let vars: &[&str] = match provider_id {
+        "openrouter" => &["OPENROUTER_API_KEY"],
+        "gemini" => &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+        "openai-api" => &["OPENAI_API_KEY"],
+        _ => &[],
+    };
+    for name in vars {
+        if let Ok(value) = crate::environment::var(name) {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn extract_probe_models(body: &serde_json::Value) -> Vec<String> {
+    let mut models = Vec::new();
+    if let Some(items) = body.get("data").and_then(serde_json::Value::as_array) {
+        for item in items {
+            if let Some(id) = item.get("id").and_then(serde_json::Value::as_str) {
+                if !id.trim().is_empty() {
+                    models.push(id.trim().to_string());
+                }
+            }
+            if models.len() >= 25 {
+                break;
+            }
+        }
+    } else if let Some(items) = body.get("models").and_then(serde_json::Value::as_array) {
+        for item in items {
+            if let Some(name) = item.get("name").and_then(serde_json::Value::as_str) {
+                let cleaned = name.trim().strip_prefix("models/").unwrap_or(name.trim());
+                if !cleaned.is_empty() {
+                    models.push(cleaned.to_string());
+                }
+            }
+            if models.len() >= 25 {
+                break;
+            }
+        }
+    }
+    models
+}
+
+async fn probe_provider_endpoint(
+    provider_id: &str,
+    endpoint: &str,
+    api_key: Option<&str>,
+) -> ProviderTestResult {
+    let started = std::time::Instant::now();
+    let normalized = match validate_http_url(endpoint) {
+        Ok(url) => url,
+        Err(message) => {
+            return ProviderTestResult {
+                ok: false,
+                status: "invalid_url",
+                provider_id: provider_id.to_string(),
+                endpoint: endpoint.trim().to_string(),
+                http_status: None,
+                latency_ms: 0,
+                model_count: 0,
+                sample_models: Vec::new(),
+                message: message.to_string(),
+            };
+        }
+    };
+
+    let Ok(client) = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(3))
+        .timeout(std::time::Duration::from_secs(6))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+    else {
+        return ProviderTestResult {
+            ok: false,
+            status: "unreachable",
+            provider_id: provider_id.to_string(),
+            endpoint: normalized,
+            http_status: None,
+            latency_ms: started.elapsed().as_millis() as u64,
+            model_count: 0,
+            sample_models: Vec::new(),
+            message: "Unable to initialize HTTP probe client".to_string(),
+        };
+    };
+
+    let is_native_gemini = provider_id == "gemini"
+        && normalized.contains("generativelanguage.googleapis.com")
+        && !normalized.ends_with("/openai")
+        && !normalized.contains("/endpoints/openapi");
+
+    let probe_url = if normalized.ends_with("/models") {
+        normalized.clone()
+    } else {
+        format!("{normalized}/models")
+    };
+
+    let mut request = client
+        .get(&probe_url)
+        .header(header::ACCEPT, "application/json");
+    if let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
+        if is_native_gemini {
+            request = request.header("x-goog-api-key", key);
+        } else {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {key}"));
+        }
+    }
+
+    match request.send().await {
+        Ok(response) => {
+            let status_code = response.status();
+            let http_status = Some(status_code.as_u16());
+            let latency_ms = started.elapsed().as_millis() as u64;
+
+            if status_code.is_success() {
+                let sample_models = response
+                    .json::<serde_json::Value>()
+                    .await
+                    .ok()
+                    .map(|value| extract_probe_models(&value))
+                    .unwrap_or_default();
+                let model_count = sample_models.len();
+                let message = if model_count > 0 {
+                    format!("Connected and listed {model_count} model(s).")
+                } else {
+                    "Connected to provider endpoint successfully.".to_string()
+                };
+                ProviderTestResult {
+                    ok: true,
+                    status: "reachable",
+                    provider_id: provider_id.to_string(),
+                    endpoint: normalized,
+                    http_status,
+                    latency_ms,
+                    model_count,
+                    sample_models,
+                    message,
+                }
+            } else if status_code == StatusCode::UNAUTHORIZED {
+                ProviderTestResult {
+                    ok: false,
+                    status: "unauthorized",
+                    provider_id: provider_id.to_string(),
+                    endpoint: normalized,
+                    http_status,
+                    latency_ms,
+                    model_count: 0,
+                    sample_models: Vec::new(),
+                    message: "Endpoint reached, but the API key was rejected (HTTP 401)."
+                        .to_string(),
+                }
+            } else if status_code == StatusCode::FORBIDDEN {
+                ProviderTestResult {
+                    ok: false,
+                    status: "forbidden",
+                    provider_id: provider_id.to_string(),
+                    endpoint: normalized,
+                    http_status,
+                    latency_ms,
+                    model_count: 0,
+                    sample_models: Vec::new(),
+                    message: "Endpoint reached, but credentials lack permission to list models (HTTP 403)."
+                        .to_string(),
+                }
+            } else if status_code == StatusCode::NOT_FOUND {
+                ProviderTestResult {
+                    ok: false,
+                    status: "not_found",
+                    provider_id: provider_id.to_string(),
+                    endpoint: normalized,
+                    http_status,
+                    latency_ms,
+                    model_count: 0,
+                    sample_models: Vec::new(),
+                    message: "Server responded with HTTP 404 on /models. Check that the base URL includes /v1 (or /v1beta for Gemini)."
+                        .to_string(),
+                }
+            } else {
+                ProviderTestResult {
+                    ok: false,
+                    status: "unreachable",
+                    provider_id: provider_id.to_string(),
+                    endpoint: normalized,
+                    http_status,
+                    latency_ms,
+                    model_count: 0,
+                    sample_models: Vec::new(),
+                    message: format!("Endpoint returned HTTP {}.", status_code.as_u16()),
+                }
+            }
+        }
+        Err(error) => {
+            let latency_ms = started.elapsed().as_millis() as u64;
+            let message = if error.is_timeout() {
+                "Timed out waiting for the endpoint to respond.".to_string()
+            } else if error.is_connect() {
+                "Could not connect to the endpoint. Verify the server is running and the URL/port is correct."
+                    .to_string()
+            } else {
+                "Endpoint probe failed before receiving an HTTP response.".to_string()
+            };
+            ProviderTestResult {
+                ok: false,
+                status: "unreachable",
+                provider_id: provider_id.to_string(),
+                endpoint: normalized,
+                http_status: None,
+                latency_ms,
+                model_count: 0,
+                sample_models: Vec::new(),
+                message,
+            }
+        }
+    }
+}
+
+/// PUT /api/providers/{provider_id}/config — configure OpenRouter, Gemini/Vertex AI, or Local/Custom endpoint.
+pub async fn handle_provider_config_put(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(provider_id): Path<String>,
+    body: Result<Json<ProviderConfigUpdateRequest>, JsonRejection>,
+) -> Response {
+    if let Err(response) = require_auth(&state, &headers, peer_addr) {
+        return response.into_response();
+    }
+
+    let Some(canonical_id) = normalize_configurable_provider_id(&provider_id) else {
+        return credential_error(
+            StatusCode::NOT_FOUND,
+            "Provider does not support generic endpoint configuration (supported: openrouter, gemini, compatible)",
+        );
+    };
+
+    let Json(request) = match body {
+        Ok(request) => request,
+        Err(_) => {
+            return credential_error(
+                StatusCode::BAD_REQUEST,
+                "Invalid JSON body for provider configuration",
+            );
+        }
+    };
+
+    let validated_url = match request.api_url.as_deref().map(str::trim) {
+        Some("") => Some(String::new()),
+        Some(url) => match validate_http_url(url) {
+            Ok(normalized) => Some(normalized),
+            Err(message) => return credential_error(StatusCode::BAD_REQUEST, message),
+        },
+        None => None,
+    };
+
+    let _config_write = state.config_update_lock.lock().await;
+    let current = state.config.lock().clone();
+    let mut updated = current.clone();
+
+    let current_canonical = current
+        .default_provider
+        .as_deref()
+        .map(str::trim)
+        .map(crate::providers::canonical_provider_name)
+        .unwrap_or("");
+    let switching_provider = current_canonical != canonical_id;
+
+    if request.set_as_default.unwrap_or(true) {
+        updated.default_provider = Some(canonical_id.to_string());
+    }
+
+    match validated_url {
+        Some(url) if url.is_empty() => {
+            updated.api_url = if canonical_id == "openrouter" {
+                Some(crate::providers::catalog::OPENROUTER_DEFAULT_ENDPOINT.to_string())
+            } else {
+                None
+            };
+        }
+        Some(url) => {
+            updated.api_url = Some(url);
+        }
+        None if switching_provider => {
+            updated.api_url = match canonical_id {
+                "openrouter" => {
+                    Some(crate::providers::catalog::OPENROUTER_DEFAULT_ENDPOINT.to_string())
+                }
+                "compatible" => {
+                    Some(crate::providers::catalog::COMPATIBLE_DEFAULT_ENDPOINT.to_string())
+                }
+                _ => None,
+            };
+        }
+        None => {}
+    }
+
+    if let Some(model) = request.model.as_deref().map(str::trim) {
+        if model.is_empty() {
+            updated.default_model = None;
+        } else {
+            updated.default_model = Some(model.to_string());
+        }
+    }
+
+    if request.clear_api_key.unwrap_or(false) {
+        updated.api_key = None;
+    } else if let Some(key) = request.api_key.as_deref().map(str::trim) {
+        if !key.is_empty() {
+            updated.api_key = Some(key.to_string());
+        }
+    } else if switching_provider {
+        // Never carry a previous provider's secret onto a newly selected provider.
+        updated.api_key = None;
+    }
+
+    if let Err(error) = updated.validate() {
+        return credential_error(
+            StatusCode::BAD_REQUEST,
+            &format!("Invalid configuration: {error}"),
+        );
+    }
+
+    let restart_required = config_requires_restart(&current, &updated);
+
+    if let Err(error) = updated.save().await {
+        tracing::error!(%error, provider = canonical_id, "failed to save provider configuration");
+        return credential_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Unable to save provider configuration",
+        );
+    }
+
+    let api_key_configured = updated
+        .api_key
+        .as_deref()
+        .is_some_and(|key| !key.trim().is_empty())
+        || provider_env_key(canonical_id).is_some();
+    let effective_url = updated
+        .api_url
+        .clone()
+        .unwrap_or_else(|| default_endpoint_for_provider(canonical_id).to_string());
+    let response_body = serde_json::json!({
+        "status": "ok",
+        "provider_id": canonical_id,
+        "default_provider": updated.default_provider,
+        "api_url": effective_url,
+        "model": updated.default_model,
+        "api_key_configured": api_key_configured,
+        "restart_required": restart_required,
+    });
+
+    *state.config.lock() = updated;
+    Json(response_body).into_response()
+}
+
+/// POST /api/providers/test — lightweight endpoint reachability and `/models` probe.
+pub async fn handle_provider_test(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Result<Json<ProviderTestRequest>, JsonRejection>,
+) -> Response {
+    if let Err(response) = require_auth(&state, &headers, peer_addr) {
+        return response.into_response();
+    }
+
+    let Json(request) = match body {
+        Ok(request) => request,
+        Err(_) => {
+            return credential_error(
+                StatusCode::BAD_REQUEST,
+                "Invalid JSON body for provider test",
+            );
+        }
+    };
+
+    let Some(canonical_id) = normalize_probe_provider_id(&request.provider_id) else {
+        return credential_error(
+            StatusCode::BAD_REQUEST,
+            "Unsupported provider_id (supported: openai-api, openrouter, gemini, compatible)",
+        );
+    };
+
+    let config = state.config.lock().clone();
+    let active_canonical = config
+        .default_provider
+        .as_deref()
+        .map(str::trim)
+        .map(crate::providers::canonical_provider_name)
+        .unwrap_or("");
+    let matches_active = active_canonical == canonical_id
+        || (canonical_id == "openai-api" && active_canonical == "openai");
+
+    let endpoint = request
+        .api_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| {
+            if matches_active {
+                config
+                    .api_url
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(ToOwned::to_owned)
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| default_endpoint_for_provider(canonical_id).to_string());
+
+    let resolved_key = request
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| {
+            if canonical_id == "openai-api" {
+                config
+                    .openai_api_key
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(ToOwned::to_owned)
+            } else {
+                None
+            }
+        })
+        .or_else(|| {
+            if matches_active {
+                config
+                    .api_key
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(ToOwned::to_owned)
+            } else {
+                None
+            }
+        })
+        .or_else(|| provider_env_key(canonical_id));
+
+    let _ = request.model;
+    let result = probe_provider_endpoint(canonical_id, &endpoint, resolved_key.as_deref()).await;
+    Json(result).into_response()
 }
 
 // ── Bearer token auth extractor ─────────────────────────────────
@@ -477,6 +1008,92 @@ pub async fn handle_api_config_get(
     .into_response()
 }
 
+/// Canonical configuration sections that require a daemon restart when modified.
+/// Shared directly between `config_requires_restart()` and `GET /api/config/schema`.
+pub const RESTART_REQUIRED_SECTIONS: &[&str] = &[
+    "gateway",
+    "memory",
+    "autonomy",
+    "observability",
+    "channels_config",
+    "runtime",
+    "cost",
+    "reliability",
+    "composio",
+    "one",
+    "browser",
+    "http_request",
+    "web_fetch",
+    "agents",
+];
+
+/// Canonical root-level configuration keys that require a daemon restart when modified.
+pub const RESTART_REQUIRED_ROOT_KEYS: &[&str] = &[
+    "default_provider",
+    "api_key",
+    "api_url",
+    "default_temperature",
+];
+
+/// GET /api/config/schema — live config schema metadata, active providers, restart sections, and path suggestions.
+pub async fn handle_api_config_schema(
+    State(state): State<AppState>,
+    ConnectInfo(peer_addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if let Err(e) = require_auth(&state, &headers, peer_addr) {
+        return e.into_response();
+    }
+
+    let config = state.config.lock().clone();
+    let codex_connected = super::codex::is_connected(&config).await.unwrap_or(false);
+    let supported_providers =
+        crate::providers::catalog::list_inference_providers(&config, codex_connected);
+
+    let masked_config = mask_sensitive_fields(&config);
+    let config_json = match serde_json::to_value(&masked_config) {
+        Ok(value) => value,
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({
+                    "error": format!("Failed to serialize config JSON: {error}")
+                })),
+            )
+                .into_response();
+        }
+    };
+
+    let workspace_dir = config.workspace_dir.clone();
+    let config_path = config.config_path.clone();
+    let config_dir = config_path
+        .parent()
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| workspace_dir.clone());
+    let skills_dir = workspace_dir.join("skills");
+    let runtime_trace_path = workspace_dir.join("state").join("runtime-trace.jsonl");
+    let audit_log_path = workspace_dir.join("state").join("audit.log");
+    let estop_state_file = workspace_dir.join("estop-state.json");
+
+    Json(serde_json::json!({
+        "schema_version": "owly.config_schema.v1",
+        "supported_providers": supported_providers,
+        "restart_required_sections": RESTART_REQUIRED_SECTIONS,
+        "restart_required_root_keys": RESTART_REQUIRED_ROOT_KEYS,
+        "path_suggestions": {
+            "workspace_dir": workspace_dir.display().to_string(),
+            "config_path": config_path.display().to_string(),
+            "config_dir": config_dir.display().to_string(),
+            "skills_dir": skills_dir.display().to_string(),
+            "runtime_trace_path": runtime_trace_path.display().to_string(),
+            "audit_log_path": audit_log_path.display().to_string(),
+            "estop_state_file": estop_state_file.display().to_string(),
+        },
+        "config_json": config_json,
+    }))
+    .into_response()
+}
+
 /// PUT /api/config — update config from TOML body
 fn config_requires_restart(prev: &crate::config::Config, next: &crate::config::Config) -> bool {
     if prev.default_provider != next.default_provider
@@ -487,57 +1104,14 @@ fn config_requires_restart(prev: &crate::config::Config, next: &crate::config::C
         return true;
     }
 
-    let section_changed = |a: serde_json::Result<serde_json::Value>,
-                           b: serde_json::Result<serde_json::Value>| {
-        match (a, b) {
-            (Ok(left), Ok(right)) => left != right,
-            _ => true,
-        }
+    let (Ok(prev_json), Ok(next_json)) = (serde_json::to_value(prev), serde_json::to_value(next))
+    else {
+        return true;
     };
 
-    section_changed(
-        serde_json::to_value(&prev.gateway),
-        serde_json::to_value(&next.gateway),
-    ) || section_changed(
-        serde_json::to_value(&prev.memory),
-        serde_json::to_value(&next.memory),
-    ) || section_changed(
-        serde_json::to_value(&prev.autonomy),
-        serde_json::to_value(&next.autonomy),
-    ) || section_changed(
-        serde_json::to_value(&prev.observability),
-        serde_json::to_value(&next.observability),
-    ) || section_changed(
-        serde_json::to_value(&prev.channels_config),
-        serde_json::to_value(&next.channels_config),
-    ) || section_changed(
-        serde_json::to_value(&prev.runtime),
-        serde_json::to_value(&next.runtime),
-    ) || section_changed(
-        serde_json::to_value(&prev.cost),
-        serde_json::to_value(&next.cost),
-    ) || section_changed(
-        serde_json::to_value(&prev.reliability),
-        serde_json::to_value(&next.reliability),
-    ) || section_changed(
-        serde_json::to_value(&prev.composio),
-        serde_json::to_value(&next.composio),
-    ) || section_changed(
-        serde_json::to_value(&prev.one),
-        serde_json::to_value(&next.one),
-    ) || section_changed(
-        serde_json::to_value(&prev.browser),
-        serde_json::to_value(&next.browser),
-    ) || section_changed(
-        serde_json::to_value(&prev.http_request),
-        serde_json::to_value(&next.http_request),
-    ) || section_changed(
-        serde_json::to_value(&prev.web_fetch),
-        serde_json::to_value(&next.web_fetch),
-    ) || section_changed(
-        serde_json::to_value(&prev.agents),
-        serde_json::to_value(&next.agents),
-    )
+    RESTART_REQUIRED_SECTIONS
+        .iter()
+        .any(|section| prev_json.get(*section) != next_json.get(*section))
 }
 
 pub async fn handle_api_config_put(
@@ -2149,7 +2723,59 @@ mod tests {
         assert!(!config_requires_restart(&base, &model_only));
 
         let mut provider_changed = base.clone();
-        provider_changed.default_provider = Some("anthropic".into());
+        provider_changed.default_provider = Some("openrouter".into());
         assert!(config_requires_restart(&base, &provider_changed));
+
+        let mut gateway_changed = base.clone();
+        gateway_changed.gateway.port = base.gateway.port.saturating_add(1);
+        assert!(config_requires_restart(&base, &gateway_changed));
+        assert!(RESTART_REQUIRED_SECTIONS.contains(&"gateway"));
+    }
+
+    #[tokio::test]
+    async fn probe_provider_endpoint_lists_models_and_handles_auth_errors() {
+        use wiremock::matchers::{header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .and(header("authorization", "Bearer test-secret"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": [{ "id": "qwen3-coder" }, { "id": "gpt-4.1-mini" }]
+            })))
+            .mount(&server)
+            .await;
+
+        let ok = probe_provider_endpoint(
+            "compatible",
+            &format!("{}/v1", server.uri()),
+            Some("test-secret"),
+        )
+        .await;
+        assert!(ok.ok);
+        assert_eq!(ok.status, "reachable");
+        assert_eq!(ok.model_count, 2);
+        assert_eq!(ok.sample_models, vec!["qwen3-coder", "gpt-4.1-mini"]);
+
+        let unauth_server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(ResponseTemplate::new(401).set_body_string("bad key: secret-leak"))
+            .mount(&unauth_server)
+            .await;
+        let denied = probe_provider_endpoint(
+            "openrouter",
+            &format!("{}/v1", unauth_server.uri()),
+            Some("secret-leak"),
+        )
+        .await;
+        assert!(!denied.ok);
+        assert_eq!(denied.status, "unauthorized");
+        assert!(!denied.message.contains("secret-leak"));
+
+        let invalid = probe_provider_endpoint("compatible", "ftp://invalid.local", None).await;
+        assert!(!invalid.ok);
+        assert_eq!(invalid.status, "invalid_url");
     }
 }
