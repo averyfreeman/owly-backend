@@ -25,6 +25,7 @@ pub mod openai;
 pub mod openai_codex;
 pub mod reliable;
 pub mod router;
+pub mod streaming;
 pub mod traits;
 
 #[allow(unused_imports)]

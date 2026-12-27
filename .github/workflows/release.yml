@@ -96,6 +96,8 @@ jobs:
               "owly-x86_64-unknown-linux-gnu.tar.gz",
               "owly-aarch64-unknown-linux-gnu.tar.gz",
               "owly-aarch64-apple-darwin.tar.gz",
+              "openapi.json",
+              "native-stream-v1.json",
               "SHA256SUMS",
           }
           assets = {a["name"] for a in data.get("assets", [])}
@@ -189,16 +191,17 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Stage OpenAPI snapshot & generate SHA256SUMS
+      - name: Stage OpenAPI and streaming fixtures and generate SHA256SUMS
         shell: bash
         run: |
           set -euo pipefail
           cp docs/openapi.json dist/openapi.json
+          cp docs/native-stream-v1.json dist/native-stream-v1.json
           cd dist
           for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
             test -f "owly-${target}.tar.gz"
           done
-          sha256sum owly-*.tar.gz openapi.json > SHA256SUMS
+          sha256sum owly-*.tar.gz openapi.json native-stream-v1.json > SHA256SUMS
           cat SHA256SUMS
       - name: Create or update release
         shell: bash
@@ -213,7 +216,7 @@ jobs:
           fi
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/owly-*.tar.gz dist/openapi.json dist/SHA256SUMS --clobber
+            gh release upload "$tag" dist/owly-*.tar.gz dist/openapi.json dist/native-stream-v1.json dist/SHA256SUMS --clobber
             gh release edit "$tag" --draft=false ${flags[@]+"${flags[@]}"}
           else
             existing_peeled="$(git ls-remote --tags origin "refs/tags/${tag}^{}" | awk '{print $1}')"
@@ -224,7 +227,7 @@ jobs:
               git tag -f "$tag" "${GITHUB_SHA}"
               git push origin "refs/tags/${tag}" --force
             fi
-            gh release create "$tag" dist/owly-*.tar.gz dist/openapi.json dist/SHA256SUMS \
+            gh release create "$tag" dist/owly-*.tar.gz dist/openapi.json dist/native-stream-v1.json dist/SHA256SUMS \
               --target "${GITHUB_SHA}" \
               --title "$tag" --generate-notes ${flags[@]+"${flags[@]}"}
           fi

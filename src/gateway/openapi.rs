@@ -4,6 +4,7 @@ use axum::{Json, response::IntoResponse};
 use serde_json::{Value, json};
 
 mod operations;
+mod streaming;
 
 /// Build the canonical OpenAPI 3.1.0 document for the Owly Gateway.
 pub fn openapi_document() -> Value {
@@ -212,6 +213,7 @@ pub fn openapi_document() -> Value {
         }
     });
     operations::extend_document(&mut doc);
+    streaming::extend_document(&mut doc);
     doc
 }
 
@@ -271,6 +273,7 @@ mod tests {
             "/api/openapi.json",
             "/api/chat",
             "/ws/chat",
+            "/ws/chat/stream",
             "/api/events",
         ] {
             assert!(

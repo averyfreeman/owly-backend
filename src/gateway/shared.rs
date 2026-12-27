@@ -49,6 +49,7 @@ const CODEX_FLOW: &str = "/api/providers/openai-codex/oauth/{id}";
 const CODEX_MODELS: &str = "/api/providers/openai-codex/models";
 const CODEX_MODEL: &str = "/api/providers/openai-codex/model";
 const CHAT: &str = "/api/chat";
+const STREAM: &str = "/ws/chat/stream";
 const HISTORY: &str = "/api/history";
 const THREAD: &str = "/api/session/{thread_id}";
 
@@ -101,6 +102,7 @@ pub(crate) fn router(
         .route(CODEX_MODELS, get(codex::models))
         .route(CODEX_MODEL, post(codex::apply_model))
         .route(CHAT, post(chat::send))
+        .route(STREAM, get(chat::stream))
         .route(HISTORY, get(chat::history))
         .route(THREAD, get(chat::thread))
         .layer(middleware::from_fn(no_store))
@@ -137,6 +139,7 @@ fn openapi() -> Value {
                 CODEX_MODELS,
                 CODEX_MODEL,
                 CHAT,
+                STREAM,
                 HISTORY,
                 THREAD,
             ]
@@ -146,6 +149,11 @@ fn openapi() -> Value {
         paths[LOGIN]["post"]["security"] = json!([{ "pairingCode": [] }]);
         paths[STATUS]["get"]["summary"] = json!("Inspect authentication on the shared gateway");
         paths[STATUS]["get"]["responses"] = paths[SESSION]["get"]["responses"].clone();
+        paths[STREAM]["get"]["summary"] =
+            json!("Stream one text-only turn in an employee-owned conversation");
+        paths[STREAM]["get"]["description"] = json!(
+            "Requires an employee session. Send one message with an optional existing employee-owned thread UUID. No tools are available. Closing the connection cancels the turn. No replay."
+        );
         let chat = &mut paths[CHAT]["post"];
         chat["summary"] = json!("Send a text-only turn in an employee-owned conversation");
         chat["responses"]["409"] =
@@ -173,6 +181,14 @@ fn openapi() -> Value {
         }
     }
     let schemas = &mut document["components"]["schemas"];
+    if let Some(frames) = schemas["ChatStreamFrame"]["oneOf"].as_array_mut() {
+        frames.retain(|frame| {
+            !matches!(
+                frame["properties"]["type"]["const"].as_str(),
+                Some("tool_call" | "tool_result")
+            )
+        });
+    }
     for name in ["LoginResponse", "SessionResponse"] {
         if let Some(required) = schemas[name]["required"].as_array_mut() {
             required.push(json!("employee_id"));

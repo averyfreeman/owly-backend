@@ -378,6 +378,19 @@ pub trait Provider: Send + Sync {
         })
     }
 
+    /// Incremental version of `chat` that preserves history and tool calls.
+    /// Dropping the future must cancel the upstream request. Never replay a
+    /// buffered response as deltas or retry after emitting the first event.
+    async fn chat_stream(
+        &self,
+        _request: ChatRequest<'_>,
+        _model: &str,
+        _temperature: f64,
+        _stream: &dyn super::streaming::TurnStream,
+    ) -> anyhow::Result<ChatResponse> {
+        Err(super::streaming::StreamingUnsupported.into())
+    }
+
     /// Whether provider supports native tool calls over API.
     fn supports_native_tools(&self) -> bool {
         self.capabilities().native_tool_calling
