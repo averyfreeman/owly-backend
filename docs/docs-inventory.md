@@ -53,7 +53,7 @@ Last reviewed: **November 3, 2026**.
 | `docs/langgraph-integration.md` | Current Integration Guide | integration developers |
 | `docs/operations-runbook.md` | Current Guide | operators |
 | `docs/security/desktop-control-socket.md` | Current Security Guide | desktop users/operators |
-| [Desktop guides](https://github.com/search?q=owly-fork-desktop-ui&type=repositories) | Current Guide | desktop users/operators |
+| [Desktop guides](https://github.com/averyfreeman/owly-desktop) | Current Guide | desktop users/operators |
 | `docs/troubleshooting.md` | Current Guide | users/operators |
 | `docs/network-deployment.md` | Current Guide | operators |
 | `docs/mattermost-setup.md` | Current Guide | operators |

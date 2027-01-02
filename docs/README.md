@@ -4,7 +4,6 @@ This page is the primary entry point for the documentation system.
 
 Last refreshed: **February 21, 2026**.
 
-Localization index: [i18n/README.md](i18n/README.md).
 
 ## Start Here
 
@@ -84,5 +83,4 @@ Localization index: [i18n/README.md](i18n/README.md).
 - Unified TOC: [SUMMARY.md](SUMMARY.md)
 - Docs structure map (language/part/function): [structure/README.md](structure/README.md)
 - Documentation inventory/classification: [docs-inventory.md](docs-inventory.md)
-- i18n docs index: [i18n/README.md](i18n/README.md)
 - Project triage snapshot: [project-triage-snapshot-2026-02-18.md](project-triage-snapshot-2026-02-18.md)

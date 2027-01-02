@@ -248,7 +248,7 @@ Expected behavior:
 
 What to do:
 
-- use the [Owly Web UI](https://github.com/search?q=owly-fork-ui&type=repositories) or [Owly Desktop](https://github.com/search?q=owly-fork-desktop-ui&type=repositories) for a graphical interface
+- use the [Owly Web UI](https://github.com/averyfreeman/owly-web) or [Owly Desktop](https://github.com/averyfreeman/owly-desktop) for a graphical interface
 - use gateway routes only for integrations, automation, health checks, and API traffic
 
 ### Pairing / auth failures on webhook

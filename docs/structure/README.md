@@ -13,8 +13,9 @@ Last refreshed: **November 12, 2026**.
 | Language | Entry point | Canonical tree | Notes |
 |---|---|---|---|
 | English (`en`) | `docs/README.md` | `docs/` | Backend runtime docs are authored in English. |
-| Desktop guides (`en`, `zh-CN`, `ja`, `ru`, `fr`, `vi`) | Desktop repo | `owly-fork-desktop-ui/docs/i18n/` | Localized desktop guides live with the desktop client. |
-| Localization index | `docs/i18n/README.md` | `docs/i18n/` | Links to standalone desktop guides. |
+| Desktop guides (`en`) | Desktop repo | `owly-desktop/docs/desktop-app.md` | English-only desktop guides live with `owly-desktop`. |
+| Web UI guides (`en`) | Web repo | `owly-web/docs/` | English-only web client guides live with `owly-web`. |
+| Mobile guides (`en`) | Mobile repo | `owly-mobile/docs/` | English-only mobile guides live with `owly-mobile`. |
 
 ## 2) By Part (Category)
 
@@ -77,4 +78,4 @@ Use this grouping to decide where new docs belong.
 
 - New runtime behavior docs must be linked from the appropriate category index and `docs/SUMMARY.md`.
 - Navigation changes must keep the active entry points (`README.md`, `docs/README.md`, `docs/SUMMARY.md`) aligned with the current file tree.
-- If new locale trees are added later, update this structure map and `docs/SUMMARY.md` in the same change.
+- Repository documentation is English-only per `AGENTS.md` and `.specify/memory/constitution.md`.

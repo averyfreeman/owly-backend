@@ -72,9 +72,9 @@ for development; the `release` stage stays smaller.
 
 ## Clients
 
-- [Owly Web UI](https://github.com/search?q=owly-fork-ui&type=repositories) — deployment
+- [Owly Web UI](https://github.com/averyfreeman/owly-web) — deployment
   and reverse-proxy instructions for the browser client.
-- [Owly Desktop](https://github.com/search?q=owly-fork-desktop-ui&type=repositories) — a
+- [Owly Desktop](https://github.com/averyfreeman/owly-desktop) — a
   native client that can start or attach to a local daemon.
 
 For safe non-loopback gateway exposure, see [network-deployment.md](network-deployment.md).

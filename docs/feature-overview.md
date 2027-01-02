@@ -66,8 +66,8 @@ Important security and runtime properties include:
 
 ### Independent clients
 
-The [Owly Web UI](https://github.com/search?q=owly-fork-ui&type=repositories) and
-[Owly Desktop](https://github.com/search?q=owly-fork-desktop-ui&type=repositories) are
+The [Owly Web UI](https://github.com/averyfreeman/owly-web) and
+[Owly Desktop](https://github.com/averyfreeman/owly-desktop) are
 maintained separately from the daemon and connect through its gateway API.
 
 ## Best entry points
