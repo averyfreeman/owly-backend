@@ -1,3 +1,5 @@
+//! LLM provider abstraction (`Provider`), chat message types, and streaming response chunks.
+
 use crate::tools::ToolSpec;
 use async_trait::async_trait;
 use futures_util::{StreamExt, stream};

@@ -1,3 +1,5 @@
+//! Lifecycle hook traits for intercepting or observing agent, tool, and channel events.
+
 use async_trait::async_trait;
 use serde_json::Value;
 use std::time::Duration;

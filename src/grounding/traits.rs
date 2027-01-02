@@ -1,23 +1,34 @@
+//! Screen and UI grounding traits combining vision, accessibility trees, and OCR signals.
+
 use crate::perception::traits::{OcrTextItem, ScreenState, WidgetNode};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+/// Individual perception modality fused by a grounding backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GroundingSignal {
+    /// Visual screenshot or multimodal frame analysis.
     Vision,
+    /// Structured OS accessibility or DOM widget hierarchy.
     WidgetTree,
+    /// Optical character recognition text spans.
     Ocr,
 }
 
+/// Selection of perception modalities requested for a grounding pass.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GroundingRequest {
+    /// Include visual frame grounding when available.
     pub include_vision: bool,
+    /// Include accessibility/DOM widget-tree grounding when available.
     pub include_widget_tree: bool,
+    /// Include OCR text extraction when available.
     pub include_ocr: bool,
 }
 
 impl GroundingRequest {
+    /// Return the default host-runtime request enabling all grounding signals.
     pub fn host_runtime_default() -> Self {
         Self {
             include_vision: true,

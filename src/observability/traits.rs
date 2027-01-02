@@ -1,3 +1,5 @@
+//! Telemetry observer trait (`Observer`) and structured runtime lifecycle events.
+
 use std::time::Duration;
 
 /// Discrete events emitted by the agent runtime for observability.

@@ -1,4 +1,8 @@
 //! Headless daemon entrypoint (`owlyd`) for Owly.
+//!
+//! `owlyd` hosts the Axum HTTP/WebSocket gateway, configured messaging channels, cron scheduler,
+//! heartbeat supervisor, OS service management, and host-owner administration commands
+//! (`invite`, `revoke-employee`, `owner-code`, `migrate-provider`, `desktop-info`, `openapi`).
 
 use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};

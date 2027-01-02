@@ -1,3 +1,5 @@
+//! Sandboxed tool execution trait (`Tool`), JSON schema specs, and verification report types.
+
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 

@@ -1,3 +1,15 @@
+//! Owly autonomous agent runtime, headless HTTP/WebSocket/SSE gateway, and CLI library.
+//!
+//! The runtime is structured around narrow, swappable subsystem traits under `*/traits.rs`:
+//! - [`providers::Provider`] — LLM provider I/O
+//! - [`channels::Channel`] — messaging platform transports
+//! - [`tools::Tool`] — policy-checked tool execution
+//! - [`memory::Memory`] — persistent recall and indexing
+//! - [`observability::Observer`] — telemetry and cost events
+//! - [`runtime::RuntimeAdapter`] — native, Docker, and Wasm execution surfaces
+//!
+//! Supported host targets are `linux-amd64`, `linux-arm64`, and `aarch64-darwin`.
+
 #![warn(clippy::all)]
 #![allow(
     clippy::assigning_clones,

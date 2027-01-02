@@ -1,14 +1,17 @@
-/// The trait for describing a channel
+//! Metadata traits implemented by typed channel configuration structs.
+
+/// Static metadata describing a configurable messaging channel.
 pub trait ChannelConfig {
-    /// human-readable name
+    /// Human-readable channel display name.
     fn name() -> &'static str;
-    /// short description
+    /// Short description of the channel configuration surface.
     fn desc() -> &'static str;
 }
 
-// Maybe there should be a `&self` as parameter for custom channel/info or what...
-
+/// Object-safe runtime handle exposing channel configuration metadata.
 pub trait ConfigHandle {
+    /// Return the human-readable channel name.
     fn name(&self) -> &'static str;
+    /// Return a short description of the channel.
     fn desc(&self) -> &'static str;
 }

@@ -1,4 +1,8 @@
-//! Thin CLI client for `owlyd` over HTTP/WebSocket, with Unix owner control for provider setup.
+//! Thin remote CLI client (`owly-cli`) for `owlyd` over HTTP/WebSocket, with same-user Unix
+//! control-socket access for host-owned provider setup.
+//!
+//! Connection settings are resolved in precedence order from `--url`/`--token` flags,
+//! `OWLY_URL`/`OWLY_TOKEN` environment variables, and `~/.owly/client.toml`.
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};

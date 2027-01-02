@@ -1,3 +1,5 @@
+//! Messaging channel transport trait and normalized inbound/outbound message types.
+
 use async_trait::async_trait;
 
 /// A message received from or sent to a channel

@@ -1,3 +1,5 @@
+//! Execution environment abstraction (`RuntimeAdapter`) for native, Docker, and Wasm runtimes.
+
 use std::path::{Path, PathBuf};
 
 /// Runtime adapter that abstracts platform differences for the agent.

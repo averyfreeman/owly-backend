@@ -1,4 +1,8 @@
-//! OpenAPI 3.1 specification for the Owly Gateway HTTP/WebSocket API.
+//! OpenAPI 3.1.0 specification generator for the Owly Gateway HTTP, WebSocket, and SSE API.
+//!
+//! Exposed unauthenticated at `GET /api/openapi.json` and emitted on stdout by `owly openapi`
+//! (and `owlyd openapi`) so downstream clients (`owly-web`, `owly-desktop`, `owly-mobile`) stay
+//! contract-synchronized.
 
 use axum::{Json, response::IntoResponse};
 use serde_json::{Value, json};
