@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/mascot.png" alt="Owly mascot, a green owl" width="200"/>
+  <img src="assets/mascot.png" alt="Owly mascot, a wise owl wearing glasses and a graduation cap" width="200"/>
 </p>
 
 # Owly
