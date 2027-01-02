@@ -17,6 +17,7 @@ Scope: [`owly-backend`](https://github.com/averyfreeman/owly-backend) (Rust API 
 ### Supported Platforms & Documentation Locale
 - **Supported host targets:** Generic PC-class `linux-amd64` (`x86_64-unknown-linux-gnu`), `linux-arm64` (`aarch64-unknown-linux-gnu`), and `aarch64-darwin` (`aarch64-apple-darwin`) only. Do **not** add embedded boards, microcontrollers, firmware, Windows, Intel macOS, or Android-host support without a new ADR.
 - **Documentation language:** **English only** (`README.md`, `docs/README.md`, `docs/adr/`, `GLOSSARY.md`). Do not add or maintain localized README/docs trees.
+- **Governance & Specifications:** Project constitution lives in [.specify/memory/constitution.md](.specify/memory/constitution.md) and formal feature specifications live in `specs/`.
 
 ---
 
@@ -76,8 +77,19 @@ When modifying gateway routes, auth, or CLI remote commands, also run the live s
 
 ---
 
-## 5. Git & Workflow Hygiene
+## 5. Mandatory Task, Worktree, Merge & Semver Release Workflow
 
-- Use conventional commit titles (`feat(...)`, `fix(...)`, `chore(...)`, `docs(...)`, `refactor(...)`).
-- Keep commits small, scoped, and easy to revert.
-- Never silently drop failing tests or bypass verification without documenting why.
+All feature work, seam updates, asset/doc refreshes, and bug fixes in this repository MUST follow this workflow:
+1. **Plan & Ticket (`/task-runner:to-tickets`):** Slice approved work into dependency-ordered vertical-slice tasks in `specs/<NNN>-<slug>/tasks.md` (`### Task N:` blocks) and publish matching GitHub issues (`gh issue create`) in dependency order for a complete public audit trail.
+2. **Isolate (Git Worktree):** Create a dedicated git worktree and branch before editing code:
+   ```bash
+   git worktree add .worktrees/feat-<slug> -b feat/<slug>
+   ```
+3. **Execute (`/task-runner:run-tasks`):** Initialize and execute the queue task-by-task inside the worktree using `task_queue.py` with TDD verification (`cargo fmt --all -- --check && cargo test --lib --quiet`, plus `./scripts/api-smoke.sh` when modifying gateway routes, auth, or CLI remote commands) and small, atomic conventional commits (`feat(...)`, `fix(...)`, `chore(...)`, `docs(...)`, `refactor(...)`) per task. Never silently drop failing tests or bypass verification without documenting why.
+4. **Merge & Clean Up:** Once all tasks and verification gates pass, fast-forward merge the feature branch back into `main` and remove the temporary worktree and feature branch.
+5. **Release Tagging (Conventional Semver):** Tag releases on `main` using annotated conventional semver (`vMAJOR.MINOR.PATCH` — `PATCH` for bugfixes/small polish, `MINOR` for new features):
+   ```bash
+   git tag -a vX.Y.Z -m "Release vX.Y.Z: <concise summary>"
+   git push origin main --tags
+   ```
+6. **Close Audit Trail:** Close all corresponding GitHub issues referencing the merged commit and release tag.
