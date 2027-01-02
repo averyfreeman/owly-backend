@@ -21,7 +21,6 @@ impl BucketId {
                 "database",
                 "deploy",
                 "integration",
-                "gloamy",
                 "owly",
                 "android",
                 "sms",
