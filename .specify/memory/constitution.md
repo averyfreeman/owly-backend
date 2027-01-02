@@ -2,7 +2,7 @@
 
 ## Project Identity
 
-Owly is a Rust-first autonomous agent runtime for CLI use, model providers, communication channels, tools, memory, gateways, and service workflows. The Web UI and Tauri desktop client are maintained in the standalone `owly-fork-ui` and `owly-fork-desktop-ui` repositories.
+Owly is a Rust-first autonomous agent runtime for CLI use, model providers, communication channels, tools, memory, gateways, and service workflows. The Web UI, Tauri desktop client, and native mobile clients are maintained in the standalone `owly-web`, `owly-desktop`, and `owly-mobile` repositories.
 
 ## Core Principles
 
@@ -29,7 +29,7 @@ The supported generic host architectures are exactly `linux-amd64`, `linux-arm64
 ## Code Boundaries
 
 - `src/` contains the Rust application, configuration, providers, channels, tools, gateway, memory, security, runtime, and CLI modules.
-- Web UI and Tauri desktop client source lives in the standalone `owly-fork-ui` and `owly-fork-desktop-ui` repositories.
+- Web UI, Tauri desktop client, and native mobile client sources live in the standalone `owly-web`, `owly-desktop`, and `owly-mobile` repositories.
 - `docs/` contains user, operations, architecture, and contributor documentation.
 - `scripts/` contains repository maintenance, install, and CI helper scripts.
 - `.github/workflows/` contains CI and release automation; its supported target matrix MUST match this constitution.
@@ -53,11 +53,12 @@ The supported generic host architectures are exactly `linux-amd64`, `linux-arm64
 - Read repository guidance and adjacent implementation before editing; inspect existing tests before changing behavior.
 - For Rust changes, follow the risk-based validation requirements in `AGENTS.md` and the repository scripts: `cargo fmt --all -- --check`, relevant `cargo check`/`cargo clippy`, and applicable unit or integration checks.
 - For release-target changes, verify each supported Rust target in CI/release configuration and update the installer mapping and user documentation together.
-- For documentation navigation or runtime-contract changes, update supported locale entry points and equivalent localized references as required by `AGENTS.md`.
+- All feature work, asset/doc refreshes, seam updates, and bug fixes MUST follow the 6-step Task, Worktree, Merge & Semver Release workflow defined in `AGENTS.md` (Spec Kit + `/task-runner:to-tickets` + GitHub issues → dedicated `.worktrees/feat-<slug>` worktree → `/task-runner:run-tasks` via `task_queue.py` with TDD verification → fast-forward merge & cleanup → annotated semver tag & push → close GitHub issues).
+- Documentation in this repository is English-only (`README.md`, `docs/`, `GLOSSARY.md`) per `AGENTS.md`; do not add localized documentation trees.
 - Do not execute project-discovered commands until their purpose and effects are understood.
 
 ## Governance
 
 Changes to this constitution require a reviewed change, a semantic version increment, and an explanation in the change summary. Feature specifications and plans MUST identify constitution checks and any justified exception before implementation. Reviewers MUST check that behavior, tests, docs, CI, and release surfaces agree. When this constitution and `AGENTS.md` appear inconsistent, stop and resolve the conflict rather than silently weakening either policy.
 
-**Version**: 1.1.0 | **Ratified**: 2026-11-06 | **Last Amended**: 2026-11-12
+**Version**: 1.2.0 | **Ratified**: 2026-11-06 | **Last Amended**: 2027-01-01
