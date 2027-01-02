@@ -1,0 +1,119 @@
+.Dd January 1, 2027
+.Dt OWLY 1
+.Os Owly
+.Sh NAME
+.Nm owly
+.Nd local-first autonomous AI agent runtime, gateway, and CLI
+.Sh SYNOPSIS
+.Nm
+.Op Fl -config-dir Ar dir
+.Op Fl -ci
+.Op Fl v | -verbose
+.Ar command
+.Op Ar args ...
+.Sh DESCRIPTION
+.Nm
+is the unified command-line interface for the Owly autonomous agent runtime.
+It runs interactive terminal agent sessions, serves the headless
+HTTP/WebSocket/SSE gateway for web, desktop, and mobile clients, manages
+configured messaging channels and scheduled jobs, and exports the canonical
+OpenAPI 3.1.0 contract.
+.Sh OPTIONS
+.Bl -tag -width Ds
+.It Fl -config-dir Ar dir
+Override the configuration directory (default
+.Pa ~/.owly ) .
+.It Fl -ci
+Auto-confirm interactive prompts for CI and non-interactive automation
+(also enabled via
+.Ev OWLY_CI=1 ) .
+.It Fl v , -verbose
+Enable verbose info-level logging (overridden by
+.Ev RUST_LOG ) .
+.It Fl h , -help
+Print usage summary and exit.
+.It Fl V , -version
+Print version information and exit.
+.El
+.Sh COMMANDS
+.Bl -tag -width Ds
+.It Cm onboard
+Initialize workspace directories and configuration.
+.It Cm agent
+Start an interactive terminal agent session or run a single prompt.
+.It Cm gateway
+Start only the Axum HTTP/WebSocket/SSE gateway server.
+.It Cm daemon
+Start the full autonomous runtime (gateway, channels, heartbeat, and scheduler).
+.It Cm service
+Install, start, stop, restart, inspect, or uninstall the OS user service.
+.It Cm doctor
+Run diagnostics for daemon, scheduler, and channel freshness.
+.It Cm status
+Show detailed system and runtime status.
+.It Cm estop
+Engage, inspect, or resume emergency-stop states.
+.It Cm cron
+Configure and manage scheduled tasks.
+.It Cm models
+Inspect and manage provider model catalogs.
+.It Cm providers
+List supported LLM providers.
+.It Cm channel
+Manage configured messaging channels (Telegram, Discord, Slack, and others).
+.It Cm skills
+Manage user-defined skill capabilities.
+.It Cm auth
+Manage upstream LLM provider credentials (OAuth and API keys).
+.It Cm memory
+Inspect, query, or clear persisted agent memory entries.
+.It Cm config
+Inspect or update configuration settings.
+.It Cm completions
+Generate shell completion scripts to standard output.
+.It Cm login
+Authenticate against a running Owly gateway and persist a session token.
+.It Cm ask
+Send a prompt to the logged-in remote Owly gateway.
+.It Cm logout
+Revoke and remove the saved remote gateway session.
+.It Cm openapi
+Print the OpenAPI 3.1.0 specification JSON to standard output.
+.El
+.Sh ENVIRONMENT
+.Bl -tag -width Ds
+.It Ev OWLY_CI
+When set to
+.Ql 1 ,
+suppresses interactive confirmation prompts.
+.It Ev RUST_LOG
+Tracing log filter expression overriding
+.Fl v .
+.El
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa ~/.owly/config.toml
+Primary runtime configuration file.
+.It Pa ~/.owly/workspace/
+Default workspace directory for agent files and memory databases.
+.It Pa ~/.owly/session.json
+Remote gateway CLI session file (stored with mode
+.Li 0600
+on Unix).
+.El
+.Sh EXIT STATUS
+.Ex -std
+.Sh EXAMPLES
+Initialize a workspace and start an interactive session:
+.Bd -literal -offset indent
+owly onboard --interactive
+owly agent
+.Ed
+.Pp
+Emit the canonical OpenAPI 3.1.0 schema:
+.Bd -literal -offset indent
+owly openapi > docs/openapi.json
+.Ed
+.Sh SEE ALSO
+.Xr owly-cli 1 ,
+.Xr owlyd 1

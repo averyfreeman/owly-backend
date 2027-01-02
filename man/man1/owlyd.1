@@ -1,0 +1,91 @@
+.Dd January 1, 2027
+.Dt OWLYD 1
+.Os Owly
+.Sh NAME
+.Nm owlyd
+.Nd headless daemon for the Owly gateway, channels, cron, and OS service
+.Sh SYNOPSIS
+.Nm
+.Op Fl -config-dir Ar dir
+.Op Fl v | -verbose
+.Ar command
+.Op Ar args ...
+.Sh DESCRIPTION
+.Nm
+is the dedicated headless daemon binary for Owly.
+It hosts the HTTP/WebSocket/SSE gateway, manages messaging channels and
+scheduled jobs, runs desktop-managed sidecar mode over a same-user Unix
+control socket, and provides host-owner administration commands for shared
+deployments.
+.Sh OPTIONS
+.Bl -tag -width Ds
+.It Fl -config-dir Ar dir
+Override the daemon configuration directory (default
+.Pa ~/.owly ) .
+.It Fl v , -verbose
+Enable verbose logging (overridden by
+.Ev RUST_LOG ) .
+.It Fl h , -help
+Print usage summary and exit.
+.It Fl V , -version
+Print version information and exit.
+.El
+.Sh COMMANDS
+.Bl -tag -width Ds
+.It Cm gateway
+Start the HTTP/WebSocket gateway server.
+.It Cm daemon
+Start the full autonomous runtime (gateway, channels, heartbeat, and
+scheduler).
+Supports
+.Fl -desktop-managed
+for Owly Desktop sidecar lifecycle and
+.Fl -shared
+for multi-user enrollment behind a TLS reverse proxy.
+.It Cm invite
+Issue a host-approved invitation for a new employee or additional device.
+.It Cm revoke-employee
+Revoke an employee and invalidate all associated device sessions.
+.It Cm owner-code
+Mint a short-lived single-use owner code for host-owned provider settings.
+.It Cm migrate-provider
+Preview and migrate an unsupported default model provider to a supported target.
+.It Cm channel
+Manage configured messaging channels.
+.It Cm cron
+Configure and manage scheduled jobs.
+.It Cm service
+Manage the OS background service (systemd, OpenRC, or launchd).
+.It Cm doctor
+Run diagnostics on daemon configuration and runtime state.
+.It Cm desktop-info
+Print desktop sidecar connection settings as JSON.
+.It Cm openapi
+Print the Gateway OpenAPI 3.1.0 specification JSON to standard output.
+.El
+.Sh ENVIRONMENT
+.Bl -tag -width Ds
+.It Ev RUST_LOG
+Tracing log filter expression overriding
+.Fl v .
+.El
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa ~/.owly/config.toml
+Daemon configuration file.
+.El
+.Sh EXIT STATUS
+.Ex -std
+.Sh EXAMPLES
+Start the headless daemon on loopback:
+.Bd -literal -offset indent
+owlyd daemon --host 127.0.0.1 --port 42617
+.Ed
+.Pp
+Mint a single-use host-owner code for provider setup:
+.Bd -literal -offset indent
+owlyd owner-code
+.Ed
+.Sh SEE ALSO
+.Xr owly 1 ,
+.Xr owly-cli 1

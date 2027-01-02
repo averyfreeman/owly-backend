@@ -1,0 +1,113 @@
+.Dd January 1, 2027
+.Dt OWLY-CLI 1
+.Os Owly
+.Sh NAME
+.Nm owly-cli
+.Nd thin remote HTTP/WebSocket CLI client for owlyd
+.Sh SYNOPSIS
+.Nm
+.Op Fl -url Ar url
+.Op Fl -token Ar token
+.Op Fl -client-config Ar path
+.Op Fl -daemon-config-dir Ar dir
+.Ar command
+.Op Ar args ...
+.Sh DESCRIPTION
+.Nm
+is a lightweight remote client for controlling a running
+.Xr owlyd 1
+instance over HTTP and WebSocket without linking the full agent runtime.
+Host-owned provider setup commands require local same-user access to the
+daemon control socket.
+.Sh OPTIONS
+.Bl -tag -width Ds
+.It Fl -url Ar url
+Gateway base URL overriding
+.Pa ~/.owly/client.toml
+and
+.Ev OWLY_URL .
+.It Fl -token Ar token
+Bearer token overriding
+.Pa ~/.owly/client.toml
+and
+.Ev OWLY_TOKEN .
+.It Fl -client-config Ar path
+Path to the client profile file (default
+.Pa ~/.owly/client.toml ) .
+.It Fl -daemon-config-dir Ar dir
+Local
+.Xr owlyd 1
+configuration directory used when requesting a host-owner code
+(overrides
+.Ev OWLY_DAEMON_CONFIG_DIR ) .
+.It Fl h , -help
+Print usage summary and exit.
+.It Fl V , -version
+Print version information and exit.
+.El
+.Sh COMMANDS
+.Bl -tag -width Ds
+.It Cm pair
+Pair with a running
+.Xr owlyd 1
+instance and save the token to
+.Pa ~/.owly/client.toml .
+.It Cm login
+Exchange a pairing code for a bounded gateway session.
+.It Cm logout
+Revoke the active gateway session and remove the saved token.
+.It Cm status
+Display remote daemon health and runtime status.
+.It Cm auth
+Manage host-owned OpenAI provider configuration through the shared API.
+.It Cm agent
+Send a single message or open an interactive chat session with the remote
+daemon.
+.It Cm history
+List remote conversation history.
+.It Cm session
+Inspect a specific conversation thread.
+.It Cm cost
+Show remote token and cost usage summary.
+.It Cm profile
+List or preview daemon skill profiles.
+.It Cm memory
+Manage remote memory entries.
+.It Cm cron
+Manage remote scheduled cron jobs.
+.It Cm config
+Inspect or replace the daemon configuration.
+.El
+.Sh ENVIRONMENT
+.Bl -tag -width Ds
+.It Ev OWLY_URL
+Default remote gateway base URL.
+.It Ev OWLY_TOKEN
+Default bearer authentication token.
+.It Ev OWLY_PAIRING_CODE
+Pairing code used by
+.Cm login
+when
+.Fl -code
+is omitted.
+.It Ev OWLY_DAEMON_CONFIG_DIR
+Local daemon configuration directory for host-owner code exchange.
+.El
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa ~/.owly/client.toml
+Saved remote gateway URL, bearer token, and client label (mode
+.Li 0600
+on Unix).
+.El
+.Sh EXIT STATUS
+.Ex -std
+.Sh EXAMPLES
+Pair with a local daemon and check status:
+.Bd -literal -offset indent
+owly-cli login --code 123456
+owly-cli status
+.Ed
+.Sh SEE ALSO
+.Xr owly 1 ,
+.Xr owlyd 1
