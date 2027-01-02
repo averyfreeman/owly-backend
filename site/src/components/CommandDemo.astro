@@ -1,0 +1,72 @@
+---
+interface Props {
+  id: string;
+  castUrl: string;
+  posterUrl?: string;
+  alt: string;
+  cols?: number;
+  rows?: number;
+}
+const { id, castUrl, posterUrl, alt, cols = 72, rows = 14 } = Astro.props;
+---
+
+<section class="sr-command-demo" aria-label={alt}>
+  <div class="sr-command-demo__media">
+    <div
+      class="sr-asciinema-mount"
+      id={`demo-${id}`}
+      data-cast={castUrl}
+      data-poster={posterUrl ?? ''}
+      data-cols={cols}
+      data-rows={rows}
+    ></div>
+    {posterUrl && (
+      <noscript>
+        <img src={posterUrl} alt={alt} loading="lazy" />
+      </noscript>
+    )}
+  </div>
+  <div class="sr-command-demo__doc">
+    <slot />
+  </div>
+</section>
+
+<script>
+  import * as AsciinemaPlayer from 'asciinema-player';
+
+  const mounts = document.querySelectorAll<HTMLElement>('.sr-asciinema-mount');
+  mounts.forEach((el) => {
+    if (el.dataset.mounted === 'true') return;
+    const castUrl = el.dataset.cast;
+    if (!castUrl) return;
+    el.dataset.mounted = 'true';
+    AsciinemaPlayer.create(castUrl, el, {
+      fit: 'width',
+      cols: Number(el.dataset.cols || '72'),
+      rows: Number(el.dataset.rows || '14'),
+      autoPlay: false,
+      preload: true,
+      poster: 'npt:0:02',
+      theme: 'monokai',
+    });
+  });
+</script>
+
+<style>
+  .sr-command-demo {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+    margin: 1.75rem 0;
+  }
+  .sr-command-demo__media,
+  .sr-command-demo__doc {
+    min-width: 0;
+  }
+  @media (max-width: 900px) {
+    .sr-command-demo {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

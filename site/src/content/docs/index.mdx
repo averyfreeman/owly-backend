@@ -1,0 +1,40 @@
+---
+title: Owly Backend
+description: Local-first autonomous AI assistant runtime, headless HTTP/WebSocket/SSE gateway, and CLI written in Rust.
+template: splash
+hero:
+  tagline: Secure, local-first Rust runtime and OpenAPI 3.1 gateway powering the Owly ecosystem across terminal, web, desktop, and mobile.
+  image:
+    file: ../../assets/owly-mascot.png
+    alt: Owly mascot wearing glasses and a graduation cap
+  actions:
+    - text: Get Started
+      link: /owly-backend/guides/getting-started/
+      icon: right-arrow
+    - text: Command Reference & Demos
+      link: /owly-backend/reference/commands/
+      variant: secondary
+    - text: View on GitHub
+      link: https://github.com/averyfreeman/owly-backend
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+## Core Capabilities
+
+<CardGrid stagger>
+  <Card title="Headless Axum Gateway" icon="rocket">
+    Serves `/api/*`, bidirectional `/ws/chat` streaming, opt-in `/api/events` SSE, and the canonical OpenAPI 3.1 contract at `GET /api/openapi.json`.
+  </Card>
+  <Card title="Trait-Driven Architecture" icon="puzzle">
+    Swap LLM providers, messaging channels, sandboxed tools, memory stores, observers, and native/Docker/Wasm runtimes through narrow Rust traits.
+  </Card>
+  <Card title="Secure by Default" icon="approve-check">
+    Deny-by-default tool/gateway policies, `0600` session persistence, `enc2:` encrypted secrets, and separated upstream provider vs. gateway session auth.
+  </Card>
+  <Card title="4-Repo Owly Ecosystem" icon="laptop">
+    Powers [Owly Web](https://averyfreeman.github.io/owly-web/), [Owly Desktop](https://averyfreeman.github.io/owly-desktop/), and [Owly Mobile](https://averyfreeman.github.io/owly-mobile/) from one canonical contract.
+  </Card>
+</CardGrid>

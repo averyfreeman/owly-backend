@@ -1,0 +1,78 @@
+---
+title: Command Reference & Demos
+description: Unified CLI command reference and interactive terminal demos for owly, owlyd, and owly-cli.
+---
+
+import CommandDemo from '../../../components/CommandDemo.astro';
+
+`owly-backend` ships three binaries: the unified **`owly`** CLI, the headless **`owlyd`** daemon, and the thin remote **`owly-cli`** client. Every recording below is captured offline against deterministic local fixtures (`72×14`).
+
+<CommandDemo
+  id="owly-help"
+  castUrl="/owly-backend/demos/owly-help.cast"
+  posterUrl="/owly-backend/demos/owly-help.png"
+  alt="owly --help command summary terminal recording"
+>
+
+### `owly [OPTIONS] <COMMAND>`
+
+Unified CLI entrypoint for interactive agent sessions, gateway/daemon hosting, onboarding, diagnostics, and remote session commands.
+
+- `--config-dir <DIR>` — override `~/.owly`.
+- `--ci` — non-interactive mode (also `OWLY_CI=1`).
+- `-v, --verbose` — info-level tracing logs (overridden by `RUST_LOG`).
+- Key commands: `onboard`, `agent`, `gateway`, `daemon`, `service`, `doctor`, `auth`, `login`, `ask`, `logout`, `openapi`.
+
+</CommandDemo>
+
+<CommandDemo
+  id="owly-openapi"
+  castUrl="/owly-backend/demos/owly-openapi.cast"
+  posterUrl="/owly-backend/demos/owly-openapi.png"
+  alt="owly openapi JSON schema output terminal recording"
+>
+
+### `owly openapi`
+
+Emits the canonical OpenAPI 3.1.0 specification JSON to standard output so `owly-web`, `owly-desktop`, and `owly-mobile` stay synchronized with every route and schema update.
+
+- Zero network calls required; runs directly from compiled route definitions.
+- Standard sync command: `cargo run --quiet -- openapi > docs/openapi.json`.
+
+</CommandDemo>
+
+<CommandDemo
+  id="owlyd-help"
+  castUrl="/owly-backend/demos/owlyd-help.cast"
+  posterUrl="/owly-backend/demos/owlyd-help.png"
+  alt="owlyd --help headless daemon command summary terminal recording"
+>
+
+### `owlyd [OPTIONS] <COMMAND>`
+
+Dedicated headless daemon binary hosting the gateway, messaging channels, cron scheduler, desktop sidecar mode, and multi-user host administration.
+
+- `daemon [--desktop-managed | --shared]` — start full runtime.
+- `invite` / `revoke-employee` — manage multi-user device enrollment.
+- `owner-code` — mint single-use host-owner codes for provider credential settings.
+- `desktop-info` — print desktop sidecar connection JSON.
+
+</CommandDemo>
+
+<CommandDemo
+  id="owly-cli-help"
+  castUrl="/owly-backend/demos/owly-cli-help.cast"
+  posterUrl="/owly-backend/demos/owly-cli-help.png"
+  alt="owly-cli --help remote client command summary terminal recording"
+>
+
+### `owly-cli [OPTIONS] <COMMAND>`
+
+Thin HTTP/WebSocket remote CLI client for controlling a running `owlyd` instance without linking the full runtime crate.
+
+- `--url <URL>` / `OWLY_URL` — remote gateway URL.
+- `--token <TOKEN>` / `OWLY_TOKEN` — bearer session token.
+- `--client-config <PATH>` — profile file (default `~/.owly/client.toml`, mode `0600`).
+- Key commands: `pair`, `login`, `logout`, `status`, `auth`, `agent`, `history`, `memory`, `cron`, `config`.
+
+</CommandDemo>

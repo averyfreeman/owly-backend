@@ -1,0 +1,16 @@
+{
+  "name": "owly-backend-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.4",
+    "asciinema-player": "^3.10.0",
+    "astro": "^7.5.5"
+  }
+}

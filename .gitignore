@@ -8,6 +8,9 @@ firmware/*/target
 # Generated release artifacts
 dist/
 release-assets/
+site/dist/
+site/.astro/
+site/node_modules/
 
 # Nix build output symlinks (flake.nix)
 result
